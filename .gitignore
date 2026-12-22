@@ -1,5 +1,9 @@
 ai/
+.venv/
 .vscode/
 __pycache__/
 .env
 auto_db.sqlite
+bin/
+models/
+backend/.runtime/
