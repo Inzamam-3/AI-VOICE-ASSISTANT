@@ -10,7 +10,7 @@ const ui = {
   messages: $('messages'), form: $('chat-form'), question: $('question'), mute: $('mute-button'),
   interrupt: $('interrupt-button'), side: $('side-panel'), solution: $('solution-content'),
   schedule: $('schedule-content'), settings: $('settings-content'), sideTitle: $('side-title'),
-  sideEyebrow: $('side-eyebrow'), toast: $('toast'), solutionTab: $('solution-tab'),
+  sideEyebrow: $('side-eyebrow'), solutionTab: $('solution-tab'),
 }
 
 const LOCAL_ISSUES = {
@@ -93,13 +93,15 @@ let connected = false
 let muted = false
 let sessionId = ''
 let recognition = null
+let micStream = null
 let recognitionPausedForSpeech = false
 let recognitionResumeTimer = 0
+let speechDebounceTimer = 0
+let pendingSpeechText = ''
 let socket = null
 let pendingReply = null
 let localState = freshState()
 let reviewText = ''
-let toastTimer = 0
 let lastFinalText = ''
 let lastFinalAt = 0
 let sending = false
@@ -155,11 +157,17 @@ function setStatus(label, orb = '') {
   ui.orb.classList.toggle('speaking', orb === 'speaking')
 }
 
-function friendlyToast(message) {
-  ui.toast.textContent = message
-  ui.toast.hidden = false
-  window.clearTimeout(toastTimer)
-  toastTimer = window.setTimeout(() => { ui.toast.hidden = true }, 3500)
+async function requestMicrophone() {
+  if (!navigator.mediaDevices?.getUserMedia || micStream) return
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    })
+    if (connected) micStream = stream
+    else stream.getTracks().forEach((track) => track.stop())
+  } catch {
+    $('mic-state').textContent = 'Unavailable'
+  }
 }
 
 function addMessage(role, text) {
@@ -222,7 +230,10 @@ async function startConversation(withVoice) {
   ui.mode.textContent = 'Starting a friendly chat…'
   if (isNew) addMessage('assistant', GREETING)
   if (!sessionId) sessionId = `local-${crypto.randomUUID()}`
-  if (withVoice) startRecognition()
+  if (withVoice) {
+    void requestMicrophone()
+    startRecognition()
+  }
   if (withVoice) say(isNew ? GREETING : 'Welcome back. We can continue where we left off.')
 
   if (await checkBackend()) {
@@ -247,6 +258,10 @@ function stopConversation() {
     try { recognition.stop() } catch { /* It may already be stopped. */ }
   }
   recognition = null
+  micStream?.getTracks().forEach((track) => track.stop())
+  micStream = null
+  window.clearTimeout(speechDebounceTimer)
+  pendingSpeechText = ''
   socket?.close()
   socket = null
   pendingReply = null
@@ -294,7 +309,15 @@ function startRecognition() {
   recognition = new SpeechRecognition()
   recognition.continuous = true
   recognition.interimResults = true
+  recognition.maxAlternatives = 3
   recognition.lang = $('speech-locale').value
+  try {
+    if (typeof SpeechRecognitionPhrase !== 'undefined' && 'phrases' in recognition) {
+      const phrases = ['Honda', 'Hyundai', 'Toyota', 'Maruti', 'Tata', 'Kia', 'BMW', 'Audi', 'Ford',
+        'brake', 'engine', 'starter', 'battery', 'coolant', 'steering', 'gear', 'AC', 'overheating', 'suspension']
+      recognition.phrases = phrases.map((phrase) => new SpeechRecognitionPhrase(phrase, 5))
+    }
+  } catch { /* Phrase biasing is experimental and optional. */ }
   recognition.onstart = () => {
     $('mic-state').textContent = 'On'
     if (!window.speechSynthesis?.speaking) setStatus('Listening', 'listening')
@@ -310,15 +333,30 @@ function startRecognition() {
     let interim = ''
     for (let index = event.resultIndex; index < event.results.length; index += 1) {
       const result = event.results[index]
-      const text = result[0].transcript.trim()
+      const alternatives = Array.from({ length: result.length }, (_, choice) => result[choice])
+      const automotiveWords = /\b(brake|brakes|engine|starter|battery|coolant|steering|gear|ac|honda|hyundai|toyota|maruti|tata|kia|bmw|audi|ford)\b/i
+      const preferred = alternatives.find((choice) => automotiveWords.test(choice.transcript)) || alternatives[0] || { transcript: '', confidence: 0 }
+      const text = preferred.transcript.trim()
       if (!result.isFinal) { interim += text; continue }
-      const stamp = Date.now()
-      const normalized = text.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()
-      if (normalized === lastFinalText && stamp - lastFinalAt < 1500) continue
-      lastFinalText = normalized
-      lastFinalAt = stamp
-      if (Number(result[0].confidence || 1) < 0.38) showReview(text)
-      else void sendMessage(text)
+      const confidence = Number(preferred.confidence || 1)
+      if (confidence < 0.38) {
+        window.clearTimeout(speechDebounceTimer)
+        pendingSpeechText = ''
+        showReview(text)
+        continue
+      }
+      pendingSpeechText = `${pendingSpeechText} ${text}`.trim()
+      window.clearTimeout(speechDebounceTimer)
+      speechDebounceTimer = window.setTimeout(() => {
+        const transcript = pendingSpeechText.trim()
+        pendingSpeechText = ''
+        const stamp = Date.now()
+        const normalized = transcript.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()
+        if (!normalized || (normalized === lastFinalText && stamp - lastFinalAt < 1500)) return
+        lastFinalText = normalized
+        lastFinalAt = stamp
+        void sendMessage(transcript)
+      }, 1200)
     }
     if (interim) ui.mode.textContent = `Hearing: ${interim.slice(0, 90)}`
     else if (connected && !window.speechSynthesis?.speaking) ui.mode.textContent = backendOnline ? 'Listening…' : 'Listening · Local Mode'
@@ -326,6 +364,9 @@ function startRecognition() {
   recognition.onerror = (event) => {
     $('mic-state').textContent = event.error === 'not-allowed' ? 'Unavailable' : 'Ready'
     ui.mode.textContent = event.error === 'not-allowed' ? 'Text chat is ready' : 'Listening · Local Mode'
+    if (event.error === 'no-speech' && connected && !recognitionPausedForSpeech) {
+      window.setTimeout(() => { try { recognition?.start() } catch { /* onend also retries safely. */ } }, 300)
+    }
   }
   recognition.onend = () => {
     $('mic-state').textContent = 'Ready'

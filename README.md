@@ -1,79 +1,110 @@
-# Torque Studio · Vehicle Voice Console
+# Torque Studio — AI Vehicle Voice Assistant
 
-A Python-first vehicle help assistant with one small static page. FastAPI serves both UI and API locally. The browser provides speech recognition and speech output where supported, and its built-in local conversation keeps text chat available when the backend is offline. The Python diagnostic flow works without a provider key; OpenAI or Gemini can optionally polish grounded responses from backend-only secrets.
+A clean, lightweight voice and text assistant for basic four-wheeler troubleshooting. Connect via microphone or type a message, tell the assistant your car model and symptom, answer 2 quick follow-up questions, and get a plain-English likely cause, safety warning, and step-by-step checklist.
 
-## Folder map
+---
 
-| Path | Purpose |
-| --- | --- |
-| `backend/main.py` | FastAPI health, session, chat, solution, operations, and WebSocket endpoints; serves the frontend. |
-| `backend/config.py` | Loads backend `.env`, bind settings, and exact CORS/WebSocket origins. |
-| `backend/voice_agent.py` | Session state, vehicle follow-up flow, safety advice, and optional provider call with local fallback. |
-| `backend/tools_data.py` | Reads the diagnostic knowledge and sample workshop operations. |
-| `backend/evaluator.py` | Small terminal check for conversation and sample data behavior. |
-| `backend/requirements.txt` | Pinned runtime and test dependencies. |
-| `frontend/index.html` | Static console markup. |
-| `frontend/css/styles.css` | Compact viewport layout, internal transcript scroll, and three themes. |
-| `frontend/js/app.js` | Browser speech, API URL settings, REST/WebSocket calls, and offline conversation. |
-| `data/vehicle_kb.json` | Four-wheeler symptoms, follow-up questions, safety checks, service slots, and delivery examples. |
-| `tests/test_app.py` | API, conversation, static asset, CORS, and WebSocket origin tests. |
-| `cli.py` | Terminal conversation and schedule lookup. |
-| `run.py` | Starts FastAPI and opens the local page. |
-| `.vscode/settings.json` | Sets the Live Server root to `frontend/`. |
-| `.vscode/launch.json` | F5 FastAPI debug configuration. |
-| `.vscode/tasks.json` | Backend start, tests, and optional static server tasks. |
-| `index.html` | Redirects a root-folder static server to the app. |
-| `netlify.toml` | Publishes `frontend/` with an SPA fallback. |
-| `.env.example` | Blank optional provider key and backend settings template. |
-| `.gitignore` | Excludes secrets, virtual environments, caches, and local runtime files. |
-| `pytest.ini` | Limits pytest discovery to the active test suite. |
-| `README.md` | Setup, deployment, and architecture guide. |
+## Tech Stack (Frontend vs. Backend)
 
-## Run locally
+### Frontend (`frontend/`)
+Built with zero frameworks and no build step so it loads instantly and stays easy to read:
+- **HTML5 (`frontend/index.html`)** — Single-screen, zero-scroll voice console and Custom Solution drawer.
+- **CSS3 (`frontend/css/styles.css`)** — Responsive layout with 3 selectable color themes.
+- **Vanilla JavaScript (`frontend/js/app.js`)** — Connects to the FastAPI backend via Fetch API and handles live voice input/output.
+- **Web Speech API & MediaDevices** — Browser speech-to-text (`SpeechRecognition`), text-to-speech (`speechSynthesis`), and noise-suppressed mic capture (`getUserMedia`).
 
-In PowerShell at the project root:
+### Backend (`backend/`)
+Python-first REST API that powers the conversation flow and serves the frontend from one local origin:
+- **Python 3.10+ & FastAPI (`backend/main.py`)** — Serves the web UI and exposes `/health`, `/session/start`, `/chat`, and `/ops`.
+- **Uvicorn (`run.py`)** — Lightweight ASGI server for one-command local startup.
+- **Pydantic & python-dotenv (`backend/config.py`)** — Request validation and safe `.env` configuration.
+- **Conversational Diagnostic Engine (`backend/voice_agent.py`)** — Stateful multi-turn Q&A engine with optional OpenAI/Gemini LLM support and a built-in Python fallback (works out of the box with no API key).
+- **Tools & Data (`backend/tools_data.py`, `data/vehicle_kb.json`)** — Generates structured Custom Solution checklists and checks sample service slot availability.
 
-```powershell
-py -3.13 -m venv backend/.venv
-backend/.venv/Scripts/python.exe -m pip install -r backend/requirements.txt
-if (-not (Test-Path backend/.env)) { Copy-Item .env.example backend/.env }
-backend/.venv/Scripts/python.exe run.py
+---
+
+## Project Structure
+
+```text
+AI-VOICE-ASSISTANT/
+├── backend/                  # Backend integration & AI logic (Python / FastAPI)
+│   ├── main.py               # API routes + serves the frontend at http://127.0.0.1:8000
+│   ├── config.py             # Environment variables and CORS settings
+│   ├── voice_agent.py        # Multi-turn Q&A state machine + optional LLM fallback
+│   ├── tools_data.py         # Custom Solution checklist & service slot helper
+│   └── requirements.txt      # Minimal Python dependencies
+├── frontend/                 # Static web UI (HTML / CSS / Vanilla JS)
+│   ├── index.html            # Main voice console layout
+│   ├── css/styles.css        # Compact zero-scroll styles & 3 color themes
+│   └── js/app.js             # Voice recognition, TTS playback, and API calls
+├── data/
+│   └── vehicle_kb.json       # Common 4-wheeler issues, follow-up questions & sample slots
+├── tests/
+│   └── test_app.py           # Automated pytest conversation & API tests
+├── run.py                    # One-command launcher for backend + frontend
+├── cli.py                    # Optional terminal-only chat mode
+├── netlify.toml              # Static frontend deployment config for Netlify
+├── .env.example              # Optional API key template (never commit real keys)
+└── README.md                 # Project documentation
 ```
 
-Open `http://127.0.0.1:8000`. The one FastAPI process serves the page and API. You can also start it without opening a browser:
+---
 
-```powershell
-backend/.venv/Scripts/python.exe -m uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
+## How It Works
+
+1. **Connect:** Click **Connect** — the assistant greets you aloud and asks for your car make/model and problem.
+2. **Guided Q&A:** It asks 1–2 short follow-up questions tailored to the symptom (e.g., soft brakes, car won't start, overheating, AC, noises).
+3. **Diagnosis & Safety Check:** It explains the likely cause in plain language and states whether it is safe to drive or needs immediate attention.
+4. **Custom Solution Card:** Opens a clean checklist (likely cause, safety level, DIY vs. Mechanic tag, and immediate checks) and lets you check open service slots.
+
+---
+
+## Quick Start (Local)
+
+### 1. Clone the repository
+```bash
+git clone https://github.com/Inzamam-3/AI-VOICE-ASSISTANT.git
+cd AI-VOICE-ASSISTANT
 ```
 
-## VS Code Go Live
+### 2. Create a virtual environment & install dependencies
+```bash
+python -m venv .venv
+# Windows (PowerShell):
+.\.venv\Scripts\Activate.ps1
+# macOS / Linux:
+# source .venv/bin/activate
 
-Start FastAPI, open this folder in VS Code, and click **Go Live**. The frontend is at `http://127.0.0.1:5500` and calls the API at `http://127.0.0.1:8000`. Settings can test and save another API base URL on this device. WebSocket addresses are derived as `ws://` or `wss://` automatically.
-
-Local CORS and WebSocket origins include `http://127.0.0.1:5500`, `http://localhost:5500`, and `http://127.0.0.1:8000`. Add HTTPS tunnel or Netlify origins to backend `.env` with comma-separated `ALLOWED_ORIGINS`. Microphone access requires localhost or HTTPS.
-
-## Optional provider
-
-Leave `OPENAI_API_KEY` and `GEMINI_API_KEY` blank for the built-in rule-based flow. To enable one provider, set its key in `backend/.env`; for Gemini also set `LLM_PROVIDER=gemini`. Keys never go in frontend code or Netlify client settings. Provider timeouts or errors use the local grounded answer.
-
-## Verify and use the CLI
-
-```powershell
-backend/.venv/Scripts/python.exe -m pytest -q
-backend/.venv/Scripts/python.exe -m backend.evaluator
-backend/.venv/Scripts/python.exe cli.py
+pip install -r backend/requirements.txt
 ```
 
-The tests cover `/health`, frontend serving, greeting, multi-turn diagnosis, invalid inputs, CORS, and WebSocket origin rejection with code `1008`.
-
-## Netlify
-
-Deploy the static UI:
-
-```powershell
-npm install --global netlify-cli
-netlify login
-netlify deploy --prod --dir=frontend
+### 3. (Optional) Add an LLM API key
+The assistant works out of the box using its built-in Python diagnostic engine. To enable LLM responses, copy `.env.example` to `.env` and add your key:
+```bash
+cp .env.example .env
 ```
 
-Host FastAPI separately, add the Netlify origin to the backend `ALLOWED_ORIGINS`, then save the hosted HTTPS API URL in Settings. Keep model keys in the backend host’s secret settings.
+### 4. Run the app
+```bash
+python run.py
+```
+Open **`[http://127.0.0.1:8000](http://127.0.0.1:8000)`** in **Google Chrome** or **Microsoft Edge** (recommended for Web Speech API microphone support).
+
+---
+
+## Terminal Mode & Tests
+
+- **Run in terminal (no browser needed):**
+  ```bash
+  python cli.py
+  ```
+- **Run automated tests:**
+  ```bash
+  pytest -v tests/test_app.py
+  ```
+
+---
+
+## Notes on Deployment
+- **VS Code Go Live:** Keep `python run.py` running in your terminal if opening `frontend/index.html` on port `5500`.
+- **Netlify (Static Frontend):** `netlify.toml` publishes `frontend/`. To connect a live Netlify frontend to a hosted FastAPI backend, paste your HTTPS backend URL inside the **Settings** menu.
