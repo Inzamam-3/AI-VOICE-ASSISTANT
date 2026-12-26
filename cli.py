@@ -3,13 +3,12 @@ from __future__ import annotations
 
 import asyncio
 
-from backend.config import allowed_origins  # Loads backend/.env before the agent starts.
+import backend.config  # Loads backend/.env before the agent starts.
 from backend.tools_data import operations
 from backend.voice_agent import ConversationStore
 
 
 async def main() -> None:
-    del allowed_origins
     conversation = ConversationStore()
     session = conversation.start()
     session_id = session["session_id"]

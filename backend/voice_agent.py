@@ -137,6 +137,6 @@ async def optional_llm_polish(rule_answer: str, state: dict) -> str:
                 })
             response.raise_for_status()
             return response.json()["choices"][0]["message"]["content"].strip() or rule_answer
-    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as error:
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, AttributeError) as error:
         logger.info("Optional language provider fallback (%s)", type(error).__name__)
         return rule_answer

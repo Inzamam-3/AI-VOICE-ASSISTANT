@@ -48,3 +48,13 @@ def test_http_cors_and_websocket_origin_policy() -> None:
             raise AssertionError("disallowed origin connected")
     except WebSocketDisconnect as error:
         assert error.code == 1008
+
+
+def test_websocket_accepts_a_text_turn() -> None:
+    session_id = client.post("/session/start").json()["session_id"]
+    with client.websocket_connect("/ws/voice", headers={"origin": "http://127.0.0.1:5500"}) as socket:
+        assert socket.receive_json()["type"] == "ready"
+        socket.send_json({"session_id": session_id, "text": "I drive a Honda City"})
+        reply = socket.receive_json()
+        assert reply["type"] == "reply"
+        assert "problem" in reply["message"]

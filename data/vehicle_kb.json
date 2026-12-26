@@ -1,7 +1,7 @@
 {
   "issues": {
     "starting": {
-      "terms": ["won't start", "will not start", "no start", "starter", "clicking", "crank"],
+      "terms": ["won't start", "will not start", "no start", "starter", "alternator", "battery", "relay", "clicking", "crank"],
       "questions": [
         "Do the dashboard lights come on, and do you hear a click when you turn the key?",
         "Does the engine turn over, or does it stay silent?"
@@ -37,7 +37,7 @@
       "checklist": ["Stop safely and let the engine cool", "Look at the cold reservoir only", "Arrange a cooling-system check"]
     },
     "air_conditioning": {
-      "terms": ["air conditioning", "a/c", "ac not cold", "ac warm", "heater"],
+      "terms": ["air conditioning", "air conditioner", "a/c", "ac not cold", "ac is warm", "ac warm", "warm air", "heater"],
       "questions": [
         "Is the air warm all the time, or only when the car is stopped?",
         "Do you hear unusual clicking, or notice a warning light or burning smell?"
@@ -49,7 +49,7 @@
       "checklist": ["Compare airflow at low and high fan", "Note when cooling changes", "Ask a shop to inspect the system"]
     },
     "noise_vibration": {
-      "terms": ["noise", "vibration", "shaking", "rattle", "misfire", "alignment", "suspension", "relay"],
+      "terms": ["noise", "vibration", "shaking", "rattle", "misfire", "obd", "alignment", "suspension"],
       "questions": [
         "When does it happen: at idle, while accelerating, braking, or over bumps?",
         "Is a warning light on, and did the sound or vibration start after recent service?"

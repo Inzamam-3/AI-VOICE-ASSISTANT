@@ -10,13 +10,9 @@ frontend/.env
 *.py[cod]
 node_modules/
 
-# Local runtime output and downloaded assets
+# Local runtime output
 backend/.runtime/
-backend/auto_db.sqlite
 *.sqlite
-bin/*
-!bin/LICENSE
-models/**
 
 # Editor and OS files
 .vscode/*.log

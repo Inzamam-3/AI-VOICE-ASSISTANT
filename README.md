@@ -1,32 +1,37 @@
 # Torque Studio · Vehicle Voice Console
 
-A compact car-help conversation app. FastAPI serves the page and API from one port. Connect greets the driver and starts browser speech recognition when available; typed chat and a local diagnostic conversation remain available if the API is down. An optional OpenAI or Gemini key can polish the rule-based answer, while vehicle safety guidance always has a local fallback.
+A Python-first vehicle help assistant with one small static page. FastAPI serves both UI and API locally. The browser provides speech recognition and speech output where supported, and its built-in local conversation keeps text chat available when the backend is offline. The Python diagnostic flow works without a provider key; OpenAI or Gemini can optionally polish grounded responses from backend-only secrets.
 
 ## Folder map
 
 | Path | Purpose |
 | --- | --- |
-| `run.py` | One-command FastAPI launcher that opens the app. |
-| `backend/main.py` | Health, session, chat, preset, operations and WebSocket routes; serves `frontend/` at `/`. |
-| `backend/config.py` | `.env` loading, API bind settings, and exact HTTP/WebSocket origin allowlist. |
-| `backend/voice_agent.py` | Per-session vehicle conversation, follow-up questions, safe rule-based advice, and optional server-side LLM call. |
-| `backend/tools_data.py` | Loads diagnostic and workshop records from the JSON knowledge file. |
-| `backend/requirements.txt` | Pinned FastAPI, Uvicorn, Pydantic, HTTP, dotenv, WebSocket, and pytest packages. |
-| `frontend/index.html` | Zero-build console markup. |
-| `frontend/css/styles.css` | `100dvh` layout, internal transcript scroll, and three color palettes. |
-| `frontend/js/app.js` | API settings, REST/WebSocket chat, local fallback, Web Speech input, and speech output. |
-| `data/vehicle_kb.json` | Diagnostic terms, follow-up questions, safety notes, checklists, schedule slots, and delivery examples. |
-| `tests/test_app.py` | Health, static page, multi-turn diagnosis, CORS, and WebSocket origin tests. |
-| `.vscode/settings.json` | Opens `frontend/` with VS Code Live Server. |
-| `.vscode/launch.json`, `.vscode/tasks.json` | FastAPI debugger and start/test tasks. |
-| `netlify.toml` | Static publish folder and SPA fallback. |
-| `.env.example`, `.gitignore`, `pytest.ini` | Safe optional key template, local secret exclusions, and focused test discovery. |
+| `backend/main.py` | FastAPI health, session, chat, solution, operations, and WebSocket endpoints; serves the frontend. |
+| `backend/config.py` | Loads backend `.env`, bind settings, and exact CORS/WebSocket origins. |
+| `backend/voice_agent.py` | Session state, vehicle follow-up flow, safety advice, and optional provider call with local fallback. |
+| `backend/tools_data.py` | Reads the diagnostic knowledge and sample workshop operations. |
+| `backend/evaluator.py` | Small terminal check for conversation and sample data behavior. |
+| `backend/requirements.txt` | Pinned runtime and test dependencies. |
+| `frontend/index.html` | Static console markup. |
+| `frontend/css/styles.css` | Compact viewport layout, internal transcript scroll, and three themes. |
+| `frontend/js/app.js` | Browser speech, API URL settings, REST/WebSocket calls, and offline conversation. |
+| `data/vehicle_kb.json` | Four-wheeler symptoms, follow-up questions, safety checks, service slots, and delivery examples. |
+| `tests/test_app.py` | API, conversation, static asset, CORS, and WebSocket origin tests. |
+| `cli.py` | Terminal conversation and schedule lookup. |
+| `run.py` | Starts FastAPI and opens the local page. |
+| `.vscode/settings.json` | Sets the Live Server root to `frontend/`. |
+| `.vscode/launch.json` | F5 FastAPI debug configuration. |
+| `.vscode/tasks.json` | Backend start, tests, and optional static server tasks. |
+| `index.html` | Redirects a root-folder static server to the app. |
+| `netlify.toml` | Publishes `frontend/` with an SPA fallback. |
+| `.env.example` | Blank optional provider key and backend settings template. |
+| `.gitignore` | Excludes secrets, virtual environments, caches, and local runtime files. |
+| `pytest.ini` | Limits pytest discovery to the active test suite. |
+| `README.md` | Setup, deployment, and architecture guide. |
 
-The new app uses the files above. Earlier LiveKit/Flask modules, launch scripts, tests, and downloaded model assets remain in this working folder for now; removing them requires a separate approval because they include potentially reusable local assets. They are not imported by the new app or its focused test suite.
+## Run locally
 
-## Run the whole app
-
-From the project root, in PowerShell:
+In PowerShell at the project root:
 
 ```powershell
 py -3.13 -m venv backend/.venv
@@ -35,27 +40,35 @@ if (-not (Test-Path backend/.env)) { Copy-Item .env.example backend/.env }
 backend/.venv/Scripts/python.exe run.py
 ```
 
-The browser opens at `http://127.0.0.1:8000`. This single server hosts both the UI and API, so same-origin mode needs no CORS setup. Connect greets you immediately. If browser speech recognition is unsupported or microphone permission is unavailable, type in the conversation box.
+Open `http://127.0.0.1:8000`. The one FastAPI process serves the page and API. You can also start it without opening a browser:
+
+```powershell
+backend/.venv/Scripts/python.exe -m uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
+```
 
 ## VS Code Go Live
 
-Start FastAPI with the VS Code task **Start Torque Studio FastAPI** or the command above. Open the project in VS Code and click **Go Live**. The UI opens at `http://127.0.0.1:5500`; its API URL defaults to `http://127.0.0.1:8000`. Use Settings to test or save another backend URL. The browser stores it locally and derives `ws://` or `wss://` for `/ws/voice`.
+Start FastAPI, open this folder in VS Code, and click **Go Live**. The frontend is at `http://127.0.0.1:5500` and calls the API at `http://127.0.0.1:8000`. Settings can test and save another API base URL on this device. WebSocket addresses are derived as `ws://` or `wss://` automatically.
 
-Allowed local origins are `http://127.0.0.1:5500`, `http://localhost:5500`, and `http://127.0.0.1:8000`. Put public tunnel and Netlify origins in backend `.env` as a comma-separated `ALLOWED_ORIGINS` list. WebSocket origin checks happen before accepting a connection. Microphone access requires localhost or HTTPS.
+Local CORS and WebSocket origins include `http://127.0.0.1:5500`, `http://localhost:5500`, and `http://127.0.0.1:8000`. Add HTTPS tunnel or Netlify origins to backend `.env` with comma-separated `ALLOWED_ORIGINS`. Microphone access requires localhost or HTTPS.
 
-## Optional language model
+## Optional provider
 
-Copy `.env.example` to `backend/.env`. Leave keys blank for the local diagnostic flow. To use OpenAI, set `OPENAI_API_KEY`; for Gemini, set `LLM_PROVIDER=gemini` and `GEMINI_API_KEY`. Keys stay in the backend environment and are never sent to the browser. Provider timeouts and errors fall back to the local answer.
+Leave `OPENAI_API_KEY` and `GEMINI_API_KEY` blank for the built-in rule-based flow. To enable one provider, set its key in `backend/.env`; for Gemini also set `LLM_PROVIDER=gemini`. Keys never go in frontend code or Netlify client settings. Provider timeouts or errors use the local grounded answer.
 
-## Tests and CLI checks
+## Verify and use the CLI
 
 ```powershell
 backend/.venv/Scripts/python.exe -m pytest -q
+backend/.venv/Scripts/python.exe -m backend.evaluator
+backend/.venv/Scripts/python.exe cli.py
 ```
 
-The tests cover `/health`, static UI serving, automatic greeting, multi-turn vehicle details, safety/checklist output, invalid input, CORS, and `1008` rejection for a disallowed WebSocket origin.
+The tests cover `/health`, frontend serving, greeting, multi-turn diagnosis, invalid inputs, CORS, and WebSocket origin rejection with code `1008`.
 
 ## Netlify
+
+Deploy the static UI:
 
 ```powershell
 npm install --global netlify-cli
@@ -63,4 +76,4 @@ netlify login
 netlify deploy --prod --dir=frontend
 ```
 
-Netlify hosts the static UI only. Deploy FastAPI separately, add the Netlify site origin to backend `ALLOWED_ORIGINS`, then save the HTTPS backend URL in Settings. Leave model keys in the backend host’s secret settings.
+Host FastAPI separately, add the Netlify origin to the backend `ALLOWED_ORIGINS`, then save the hosted HTTPS API URL in Settings. Keep model keys in the backend host’s secret settings.

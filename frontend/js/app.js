@@ -227,11 +227,11 @@ function showReview(text) {
 
 function detectIssue(text) {
   const value = text.toLowerCase().replace(/[’]/g, "'")
-  if (/won't start|will not start|no start|starter|clicking|crank/.test(value)) return 'starting'
+  if (/won't start|will not start|no start|starter|alternator|battery|clicking|crank/.test(value)) return 'starting'
   if (/brake|soft pedal|spongy|caliper|squeal|grind/.test(value)) return 'brakes'
   if (/overheat|coolant|temperature warning|hot engine/.test(value)) return 'overheating'
   if (/air conditioning|\ba\/c\b|\bac\b|heater/.test(value)) return 'air_conditioning'
-  if (/noise|vibration|shaking|rattle|misfire|alignment|suspension|relay/.test(value)) return 'noise_vibration'
+  if (/noise|vibration|shaking|rattle|misfire|obd|alignment|suspension|relay/.test(value)) return 'noise_vibration'
   return ''
 }
 
