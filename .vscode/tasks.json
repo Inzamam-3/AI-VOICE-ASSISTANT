@@ -1,0 +1,25 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Start Torque Studio FastAPI",
+      "type": "shell",
+      "command": "backend/.venv/Scripts/python.exe -m uvicorn main:app --app-dir backend --reload --host 127.0.0.1 --port 8000",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Run pytest",
+      "type": "shell",
+      "command": "backend/.venv/Scripts/python.exe -m pytest -q",
+      "problemMatcher": []
+    },
+    {
+      "label": "Serve static frontend on 5500",
+      "type": "shell",
+      "command": "py -m http.server 5500 --directory frontend",
+      "isBackground": true,
+      "problemMatcher": []
+    }
+  ]
+}

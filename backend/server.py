@@ -15,18 +15,41 @@ import aiohttp
 from db_driver import DatabaseDriver
 from connection import ConnectionErrorInfo, candidate, load_config, save_config, test_provider
 from runtime_config import AGENT_NAME
+from diagnostics import SOLUTIONS, get_solution, match_solution
 
 load_dotenv()
 app = Flask(__name__)
-CORS(app, origins=[s.strip() for s in os.getenv(
-    "ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
-).split(",") if s.strip()])
+_http_origins = [
+    "http://127.0.0.1:5500", "http://localhost:5500", "http://127.0.0.1:8000",
+    *[s.strip().rstrip("/") for s in os.getenv("ALLOWED_ORIGINS", "").split(",") if s.strip()],
+]
+CORS(app, origins=list(dict.fromkeys(_http_origins)), supports_credentials=False)
 db = DatabaseDriver()
 
 
 @app.get("/health")
 def health():
     return jsonify(status="ok", transport="livekit", data="local SQLite")
+
+
+@app.get("/diagnostics/presets")
+def diagnostic_presets():
+    return jsonify(presets=[s.public() for s in SOLUTIONS])
+
+
+@app.post("/diagnostics/assess")
+def diagnostic_assess():
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        raise ConnectionErrorInfo(400, "Please provide symptoms or select a preset.")
+    preset, symptoms = body.get("preset_id", ""), body.get("symptoms", "")
+    if not isinstance(preset, str) or not isinstance(symptoms, str) or len(symptoms) > 1000:
+        raise ConnectionErrorInfo(400, "Please enter a short symptom description.")
+    solution = get_solution(preset) if preset else match_solution(symptoms)
+    if preset and not solution:
+        raise ConnectionErrorInfo(400, "That preset is unavailable.")
+    return jsonify(solution=solution.public() if solution else None,
+                   message="" if solution else "Describe what happens, when it happens, and any warning lights. Include the make, model, year and fuel type.")
 
 
 @app.get("/context")
@@ -52,7 +75,7 @@ def connection_error(error: ConnectionErrorInfo):
 
 @app.errorhandler(500)
 def internal_error(_error):
-    return jsonify(ok=False, code=500, message="The local service could not complete the request. Please try again."), 500
+    return jsonify(ok=False, code=502, message="The backend could not complete the request. Please try again."), 502
 
 
 @app.get("/connection")
@@ -129,5 +152,5 @@ def session_check():
 
 if __name__ == "__main__":
     # Provider checks can take seconds. Handle them independently of room creation.
-    app.run(host=os.getenv("FLASK_HOST", "127.0.0.1"), port=int(os.getenv("FLASK_PORT", "5001")),
+    app.run(host=os.getenv("FLASK_HOST", "127.0.0.1"), port=int(os.getenv("FLASK_PORT", os.getenv("API_PORT", "8000"))),
             threaded=True, use_reloader=False)

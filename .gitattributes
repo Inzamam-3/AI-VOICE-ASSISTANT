@@ -1,0 +1,6 @@
+# Static browser chunks are generated artifacts required for the no-build deploy.
+frontend/js/app.js linguist-generated=true
+frontend/js/SessionRoom-*.js linguist-generated=true
+frontend/js/noise-processor-*.js linguist-generated=true
+frontend/js/livekit-client*.js linguist-vendored=true
+frontend/css/styles.css linguist-generated=true

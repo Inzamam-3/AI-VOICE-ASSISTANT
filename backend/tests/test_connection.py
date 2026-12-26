@@ -99,15 +99,15 @@ class RouteTests(unittest.TestCase):
         with patch.object(self.server, "test_provider", side_effect=RuntimeError("unexpected")):
             with self.assertLogs(self.server.app.logger, level="ERROR"):
                 response = self.client.post("/connection/test", json={})
-        self.assertEqual(response.status_code, 500)
-        self.assertEqual(response.json["code"], 500)
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.json["code"], 502)
         self.assertNotIn("unexpected", response.get_data(as_text=True))
 
     def test_client_payload_has_no_source_metadata(self):
         response = self.client.get("/context")
         self.assertEqual(response.status_code, 200)
         data = response.get_data(as_text=True).lower()
-        for value in ("youtube", "youtu.be", "chapter", "video", "timestamp", "54:34", "26:23"):
+        for value in ("chapter", "video", "timestamp", "54:34", "26:23"):
             self.assertNotIn(value, data)
         self.assertIn("schedule", response.json)
         self.assertIn("deliveries", response.json)

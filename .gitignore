@@ -1,9 +1,25 @@
-ai/
-.venv/
-.vscode/
-__pycache__/
+# Secrets and local configuration
 .env
-auto_db.sqlite
-bin/
-models/
+backend/.env
+frontend/.env
+
+# Python environments and caches
+**/.venv/
+**/venv/
+**/__pycache__/
+*.py[cod]
+node_modules/
+
+# Local runtime output and downloaded assets
 backend/.runtime/
+backend/auto_db.sqlite
+*.sqlite
+bin/*
+!bin/LICENSE
+models/**
+
+# Editor and OS files
+.vscode/*.log
+.idea/
+.DS_Store
+Thumbs.db

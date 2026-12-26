@@ -19,6 +19,8 @@ from livekit import rtc
 from livekit.agents import APIConnectOptions, stt, tts, utils, vad as lk_vad
 from piper_tts import PiperVoice
 
+from speech_policy import AUTOMOTIVE_HOTWORDS, SPEECH_PROFILES, profile_hints, speech_decision
+
 logger = logging.getLogger("local-plugins")
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -27,7 +29,7 @@ DEFAULT_PIPER_MODEL = PROJECT_ROOT / "models" / "piper" / "en_US-lessac-medium.o
 DEFAULT_KOKORO_MODEL = PROJECT_ROOT / "models" / "kokoro" / "kokoro-v1.0.int8.onnx"
 DEFAULT_KOKORO_VOICES = PROJECT_ROOT / "models" / "kokoro" / "voices-v1.0.bin"
 
-DEFAULT_WHISPER_PROMPT = "Automotive service center. VIN, appointment, delivery ETA, oil change, diagnostics."
+DEFAULT_WHISPER_PROMPT = "An automotive service conversation about car symptoms and workshop appointments."
 
 HALLUCINATION_PHRASES = {
     "thank you",
@@ -49,7 +51,14 @@ EventCallback = Callable[[str, dict[str, Any]], None]
 
 def _resample_to_16k_mono(frame: rtc.AudioFrame) -> np.ndarray:
     """Convert a LiveKit AudioFrame into 16 kHz mono float32 samples for Whisper."""
-    if frame.sample_rate != 16000 or frame.num_channels != 1:
+    pcm = np.frombuffer(frame.data, dtype=np.int16).astype(np.float32) / 32768.0
+    if frame.num_channels > 1:
+        pcm = pcm.reshape(-1, frame.num_channels).mean(axis=1)
+    if frame.sample_rate != 16000:
+        # Downmix before resampling. The resampler expects its configured channel count.
+        mono = (np.clip(pcm, -1, 32767 / 32768) * 32768).astype(np.int16)
+        frame = rtc.AudioFrame(data=mono.tobytes(), sample_rate=frame.sample_rate,
+                               num_channels=1, samples_per_channel=len(mono))
         resampler = rtc.AudioResampler(
             input_rate=frame.sample_rate,
             output_rate=16000,
@@ -60,9 +69,8 @@ def _resample_to_16k_mono(frame: rtc.AudioFrame) -> np.ndarray:
         if not frames:
             return np.array([], dtype=np.float32)
         frame = utils.merge_frames(frames)
-
-    pcm = np.frombuffer(frame.data, dtype=np.int16)
-    return pcm.astype(np.float32) / 32768.0
+        pcm = np.frombuffer(frame.data, dtype=np.int16).astype(np.float32) / 32768.0
+    return pcm
 
 
 def _rms_energy(audio: np.ndarray) -> float:
@@ -71,8 +79,20 @@ def _rms_energy(audio: np.ndarray) -> float:
     return float(np.sqrt(np.mean(np.square(audio))))
 
 
+def preview_frames(frames: list[rtc.AudioFrame], seconds: float = 4.0) -> list[rtc.AudioFrame]:
+    """Bound preview decoding work while retaining the full final utterance."""
+    selected: list[rtc.AudioFrame] = []
+    duration = 0.0
+    for frame in reversed(frames):
+        selected.append(frame)
+        duration += frame.samples_per_channel / frame.sample_rate
+        if duration >= seconds:
+            break
+    return list(reversed(selected))
+
+
 def _is_repetitive_hallucination(text: str) -> bool:
-    tokens = re.findall(r"[a-z0-9]+", text.lower())
+    tokens = re.findall(r"[^\W_]+", text.lower())
     if len(tokens) < 4:
         return False
     counts = Counter(tokens)
@@ -112,7 +132,7 @@ def evaluate_transcript(
         return False, confidence, f"low_confidence (logprob={avg_logprob:.2f})"
 
     # Guard against short meaningless numeric/punctuation fragments like "39."
-    alnum = re.sub(r"[^a-zA-Z0-9]", "", clean)
+    alnum = "".join(char for char in clean if char.isalnum())
     if len(alnum) <= 2 and avg_logprob < -0.55:
         return False, confidence, "too_short_low_confidence"
     if re.fullmatch(r"[\d\s.,!?-]+", clean) and len(alnum) < 4 and avg_logprob < -0.4:
@@ -130,7 +150,7 @@ class LocalFasterWhisperSTT(stt.STT):
         device: str = "cpu",
         compute_type: str = "int8",
         download_root: str | None = None,
-        language: str = "en",
+        language: str | None = None,
         initial_prompt: str | None = None,
         on_transcript_meta: Optional[TranscriptCallback] = None,
     ) -> None:
@@ -138,11 +158,21 @@ class LocalFasterWhisperSTT(stt.STT):
             capabilities=stt.STTCapabilities(streaming=False, interim_results=False)
         )
         self._model_size = model_size or os.getenv("WHISPER_MODEL", "base.en")
-        self._language = language
+        configured_language = (language or os.getenv("WHISPER_LANGUAGE", "en")).strip().lower() or "en"
+        if self._model_size.endswith(".en") and configured_language != "en":
+            raise ValueError("English-only Whisper models require WHISPER_LANGUAGE=en. Use a multilingual model for other languages.")
+        if configured_language != "auto" and not re.fullmatch(r"[a-z]{2,3}", configured_language):
+            raise ValueError("Set WHISPER_LANGUAGE to a Whisper language code or auto.")
+        self._language = None if configured_language == "auto" else configured_language
         self._initial_prompt = initial_prompt or os.getenv(
             "WHISPER_PROMPT", DEFAULT_WHISPER_PROMPT
         )
         self._on_transcript_meta = on_transcript_meta
+        self._hotwords = os.getenv("WHISPER_HOTWORDS", AUTOMOTIVE_HOTWORDS).strip()[:700]
+        try:
+            self._final_beam_size = max(1, min(5, int(os.getenv("WHISPER_FINAL_BEAM_SIZE", "1"))))
+        except ValueError:
+            self._final_beam_size = 1
         # CTranslate2 inference is serialized per model. Interim work must never
         # queue behind a final decode.
         self._inference_lock = threading.Lock()
@@ -183,16 +213,18 @@ class LocalFasterWhisperSTT(stt.STT):
         )
 
     def _transcribe_sync(
-        self, audio: np.ndarray, language: str, *, is_interim: bool = False
+        self, audio: np.ndarray, language: str | None, *, is_interim: bool = False,
+        hotwords: str | None = None
     ) -> dict[str, Any]:
         t0 = time.perf_counter()
         if not self._inference_lock.acquire(blocking=not is_interim):
             return {"text": "", "accepted": False, "is_final": False}
         try:
-            segments, _ = self._model.transcribe(
-                audio, language=language, beam_size=1 if is_interim else 3,
+            segments, info = self._model.transcribe(
+                audio, language=language, beam_size=1 if is_interim else self._final_beam_size,
                 best_of=1, temperature=0.0, condition_on_previous_text=False,
-                vad_filter=False, initial_prompt=self._initial_prompt if not is_interim else None,
+                vad_filter=False, initial_prompt=self._initial_prompt,
+                hotwords=hotwords or self._hotwords or None,
                 without_timestamps=True,
             )
             segs = list(segments)
@@ -219,7 +251,7 @@ class LocalFasterWhisperSTT(stt.STT):
             rms=rms,
             audio_duration=audio_duration,
         )
-        return {
+        meta = {
             "text": text,
             "confidence": confidence,
             "avg_logprob": round(avg_logprob, 3),
@@ -232,17 +264,20 @@ class LocalFasterWhisperSTT(stt.STT):
             "reason": reason,
             "is_final": not is_interim,
             "model": self._model_size,
+            "language": info.language,
         }
+        meta["decision"] = speech_decision(meta)
+        return meta
 
     async def recognize_interim(
-        self, buffer: utils.AudioBuffer, *, language: str | None = None
+        self, buffer: utils.AudioBuffer, *, language: str | None = None, hotwords: str | None = None
     ) -> dict[str, Any]:
         merged = utils.merge_frames(buffer)
         audio = _resample_to_16k_mono(merged)
         if audio.size < 4800 or _rms_energy(audio) < 0.008:
             return {"text": "", "confidence": 0.0, "is_final": False, "accepted": False}
         return await asyncio.to_thread(
-            self._transcribe_sync, audio, language or self._language, is_interim=True
+            self._transcribe_sync, audio, language or self._language, is_interim=True, hotwords=hotwords
         )
 
     async def _recognize_impl(
@@ -252,14 +287,20 @@ class LocalFasterWhisperSTT(stt.STT):
         language: str | None,
         conn_options: APIConnectOptions,
     ) -> stt.SpeechEvent:
-        merged = utils.merge_frames(buffer)
-        audio = _resample_to_16k_mono(merged)
         lang = language or self._language
         req_id = str(uuid.uuid4())
+        meta = await self.transcribe_buffer(buffer, lang)
+        meta["id"] = req_id
+        if self._on_transcript_meta:
+            self._on_transcript_meta(meta)
+        return self.final_event(meta, lang, req_id)
+
+    async def transcribe_buffer(self, buffer: utils.AudioBuffer, language: str | None,
+                                hotwords: str | None = None) -> dict[str, Any]:
+        audio = _resample_to_16k_mono(utils.merge_frames(buffer))
 
         if audio.size < 3200 or _rms_energy(audio) < 0.006:
-            meta = {
-                "id": req_id,
+            return {
                 "text": "",
                 "confidence": 0.0,
                 "avg_logprob": -5.0,
@@ -271,26 +312,13 @@ class LocalFasterWhisperSTT(stt.STT):
                 "reason": "silence_skipped",
                 "is_final": True,
                 "model": self._model_size,
+                "decision": "repeat",
             }
-            if self._on_transcript_meta:
-                self._on_transcript_meta(meta)
-            return stt.SpeechEvent(
-                type=stt.SpeechEventType.FINAL_TRANSCRIPT,
-                request_id=req_id,
-                alternatives=[],
-            )
+        return await asyncio.to_thread(self._transcribe_sync, audio, language, is_interim=False, hotwords=hotwords)
 
-        meta = await asyncio.to_thread(
-            self._transcribe_sync, audio, lang, is_interim=False
-        )
-        meta["id"] = req_id
-        logger.debug("STT accepted=%s confidence=%.2f duration_ms=%.1f",
-                     meta["accepted"], meta["confidence"], meta["stt_ms"])
-
-        if self._on_transcript_meta:
-            self._on_transcript_meta(meta)
-
-        if not meta["accepted"]:
+    @staticmethod
+    def final_event(meta: dict[str, Any], lang: str | None, req_id: str) -> stt.SpeechEvent:
+        if meta.get("decision") != "accept":
             return stt.SpeechEvent(
                 type=stt.SpeechEventType.FINAL_TRANSCRIPT,
                 request_id=req_id,
@@ -302,7 +330,7 @@ class LocalFasterWhisperSTT(stt.STT):
             request_id=req_id,
             alternatives=[
                 stt.SpeechData(
-                    language=lang,
+                    language=lang or meta.get("language") or "en",
                     text=meta["text"],
                     confidence=meta["confidence"],
                 )
@@ -322,17 +350,20 @@ class StreamingWhisperStream(stt.RecognizeStream):
         language: str | None,
         conn_options: APIConnectOptions,
         on_event: Optional[EventCallback] = None,
+        preferences: Callable[[], tuple[str | None, str]] | None = None,
     ) -> None:
         super().__init__(stt=owner, conn_options=conn_options)
         self._whisper = whisper_stt
         self._vad_stream = vad.stream()
         self._language = language
         self._on_event = on_event
+        self._preferences = preferences
         self._active_frames: list[rtc.AudioFrame] = []
         self._speaking = False
         self._last_interim_ts = 0.0
         self._interim_busy = False
         self._speech_epoch = 0
+        self._active_seconds = 0.0
 
     def _emit_ui(self, kind: str, payload: dict[str, Any]) -> None:
         if self._on_event:
@@ -341,23 +372,25 @@ class StreamingWhisperStream(stt.RecognizeStream):
     async def _run_interim(self, frames: list[rtc.AudioFrame], epoch: int) -> None:
         self._interim_busy = True
         try:
-            res = await self._whisper.recognize_interim(frames, language=self._language)
+            language, hints = self._preferences() if self._preferences else (self._language, "")
+            res = await self._whisper.recognize_interim(frames, language=language, hotwords=hints)
             if not self._speaking or epoch != self._speech_epoch:
                 return
             text = res.get("text", "").strip()
-            if text and res.get("accepted"):
-                self._event_ch.send_nowait(
-                    stt.SpeechEvent(
-                        type=stt.SpeechEventType.INTERIM_TRANSCRIPT,
-                        alternatives=[
-                            stt.SpeechData(
-                                language=self._language or "en",
-                                text=text,
-                                confidence=float(res.get("confidence", 0.0)),
-                            )
-                        ],
+            if text and (res.get("accepted") or res.get("decision") == "confirm"):
+                if res.get("accepted"):
+                    self._event_ch.send_nowait(
+                        stt.SpeechEvent(
+                            type=stt.SpeechEventType.INTERIM_TRANSCRIPT,
+                            alternatives=[
+                                stt.SpeechData(
+                                    language=language or "en",
+                                    text=text,
+                                    confidence=float(res.get("confidence", 0.0)),
+                                )
+                            ],
+                        )
                     )
-                )
                 self._emit_ui(
                     "transcript",
                     {
@@ -366,7 +399,6 @@ class StreamingWhisperStream(stt.RecognizeStream):
                         "text": text,
                         "is_final": False,
                         "confidence": res.get("confidence", 0.0),
-                        "accepted": True,
                         "reason": "interim",
                         "timestamp": time.time(),
                     },
@@ -378,7 +410,7 @@ class StreamingWhisperStream(stt.RecognizeStream):
 
     async def _run(self) -> None:
         interim_tasks: set[asyncio.Task[None]] = set()
-        final_queue: asyncio.Queue[list[rtc.AudioFrame] | None] = asyncio.Queue(maxsize=4)
+        final_queue: asyncio.Queue[tuple[int, list[rtc.AudioFrame]] | None] = asyncio.Queue(maxsize=4)
 
         async def _forward_input() -> None:
             async for item in self._input_ch:
@@ -386,29 +418,37 @@ class StreamingWhisperStream(stt.RecognizeStream):
                     self._vad_stream.flush()
                     continue
                 self._vad_stream.push_frame(item)
-                if self._speaking:
-                    self._active_frames.append(item)
-                    # Bound interim audio; VAD owns the complete final segment.
-                    if len(self._active_frames) > 300:
-                        self._active_frames = self._active_frames[-300:]
-                    now = time.perf_counter()
-                    # Throttle interim STT to ~1x/sec so final decode stays instant
-                    if not self._interim_busy and (now - self._last_interim_ts) >= 1.8:
-                        self._last_interim_ts = now
-                        snapshot = self._active_frames[-120:]
-                        t = asyncio.create_task(
-                            self._run_interim(snapshot, self._speech_epoch)
-                        )
-                        interim_tasks.add(t)
-                        t.add_done_callback(interim_tasks.discard)
             self._vad_stream.end_input()
 
         async def _decode_finals() -> None:
-            while (frames := await final_queue.get()) is not None:
-                event = await self._whisper.recognize(
-                    buffer=utils.merge_frames(frames), language=self._language,
-                    conn_options=self._conn_options,
-                )
+            while (item := await final_queue.get()) is not None:
+                epoch, frames = item
+                if epoch != self._speech_epoch:
+                    continue
+                lang, hints = self._preferences() if self._preferences else (self._language, "")
+                lang = lang or self._whisper._language
+                identifier = str(uuid.uuid4())
+                started = time.perf_counter()
+                self._emit_ui("timing", {"stage": "stt", "state": "start", "id": identifier})
+                try:
+                    meta = await self._whisper.transcribe_buffer(frames, lang, hints)
+                except asyncio.CancelledError:
+                    self._emit_ui("timing", {"stage": "stt", "state": "cancel", "id": identifier})
+                    raise
+                except Exception:
+                    logger.exception("Final speech decoding failed")
+                    meta = {"text": "", "confidence": 0.0, "accepted": False,
+                            "reason": "decode_failed", "decision": "repeat", "stt_ms": 0.0}
+                self._emit_ui("timing", {"stage": "stt",
+                    "state": "end" if epoch == self._speech_epoch else "cancel", "id": identifier,
+                    "duration_ms": (time.perf_counter() - started) * 1000})
+                # A newer utterance supersedes an old decode, including its UI events.
+                if epoch != self._speech_epoch:
+                    continue
+                meta["id"] = str(uuid.uuid4())
+                if self._whisper._on_transcript_meta:
+                    self._whisper._on_transcript_meta(meta)
+                event = self._whisper.final_event(meta, lang, meta["id"])
                 if event.alternatives and event.alternatives[0].text:
                     self._event_ch.send_nowait(event)
 
@@ -417,15 +457,31 @@ class StreamingWhisperStream(stt.RecognizeStream):
                 if ev.type == lk_vad.VADEventType.START_OF_SPEECH:
                     self._speaking = True
                     self._speech_epoch += 1
-                    self._active_frames = []
+                    # Silero includes prefix padding, preserving the first phonemes.
+                    self._active_frames = list(ev.frames or [])
+                    self._active_seconds = sum(f.samples_per_channel / f.sample_rate for f in self._active_frames)
                     self._last_interim_ts = time.perf_counter()
                     self._event_ch.send_nowait(
                         stt.SpeechEvent(type=stt.SpeechEventType.START_OF_SPEECH)
                     )
                     self._emit_ui("stage", {"stage": "listening", "timestamp": time.time()})
+                elif ev.type == lk_vad.VADEventType.INFERENCE_DONE and self._speaking:
+                    for frame in ev.frames or []:
+                        self._active_frames.append(frame)
+                        self._active_seconds += frame.samples_per_channel / frame.sample_rate
+                    if self._active_seconds > 5:
+                        self._active_frames = preview_frames(self._active_frames)
+                        self._active_seconds = sum(f.samples_per_channel / f.sample_rate for f in self._active_frames)
+                    now = time.perf_counter()
+                    if (self._active_seconds >= 0.8 and not self._interim_busy
+                            and now - self._last_interim_ts >= 0.85):
+                        self._last_interim_ts = now
+                        self._interim_busy = True
+                        task = asyncio.create_task(self._run_interim(preview_frames(self._active_frames), self._speech_epoch))
+                        interim_tasks.add(task)
+                        task.add_done_callback(interim_tasks.discard)
                 elif ev.type == lk_vad.VADEventType.END_OF_SPEECH:
                     self._speaking = False
-                    self._speech_epoch += 1
                     self._active_frames = []
                     self._event_ch.send_nowait(
                         stt.SpeechEvent(type=stt.SpeechEventType.END_OF_SPEECH)
@@ -433,7 +489,7 @@ class StreamingWhisperStream(stt.RecognizeStream):
                     self._emit_ui("stage", {"stage": "transcribing", "timestamp": time.time()})
 
                     if ev.frames:
-                        await final_queue.put(list(ev.frames))
+                        await final_queue.put((self._speech_epoch, list(ev.frames)))
             await final_queue.put(None)
 
         tasks = [
@@ -465,6 +521,20 @@ class StreamingWhisperSTT(stt.STT):
         self._whisper = whisper_stt
         self._vad = vad
         self._on_event = on_event
+        self._profile: str | None = None
+
+    def set_profile(self, profile: object) -> bool:
+        if profile == "server":
+            self._profile = None
+            return True
+        if not isinstance(profile, str) or profile not in SPEECH_PROFILES:
+            return False
+        self._profile = profile
+        return True
+
+    def _preferences(self, language: str | None) -> tuple[str | None, str]:
+        return ("en" if self._profile else language or self._whisper._language,
+                profile_hints(self._profile, self._whisper._hotwords))
 
     def set_event_callback(self, cb: Optional[EventCallback]) -> None:
         self._on_event = cb
@@ -493,6 +563,7 @@ class StreamingWhisperSTT(stt.STT):
             language=language,
             conn_options=conn_options,
             on_event=self._on_event,
+            preferences=lambda: self._preferences(language),
         )
 
 
@@ -525,10 +596,13 @@ class _PiperChunkedStream(tts.ChunkedStream):
         loop = asyncio.get_running_loop()
         req_id = str(uuid.uuid4())
         q: asyncio.Queue[Optional[rtc.AudioFrame]] = asyncio.Queue()
+        stopped = threading.Event()
 
         def _produce() -> None:
             try:
                 for chunk in self._voice.synthesize(clean_text):
+                    if stopped.is_set():
+                        break
                     raw = chunk.audio_int16_bytes
                     if not raw:
                         continue
@@ -559,7 +633,16 @@ class _PiperChunkedStream(tts.ChunkedStream):
                 )
                 first = False
         finally:
-            await producer
+            stopped.set()
+            # A running native synthesis call cannot be interrupted mid-call.
+            # Do not hold up barge-in while it finishes in the background.
+            if producer.done():
+                await producer
+            else:
+                def finished(task: asyncio.Task) -> None:
+                    if not task.cancelled() and task.exception():
+                        logger.debug("Canceled speech synthesis ended with an error: %s", task.exception())
+                producer.add_done_callback(finished)
 
 
 class LocalPiperTTS(tts.TTS):

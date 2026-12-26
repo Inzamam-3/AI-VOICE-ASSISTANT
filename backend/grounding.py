@@ -44,7 +44,7 @@ def detect_intent(text: str) -> Intent:
     q = text.lower()
     if _ORDER.search(text) or re.search(r"\b(delivery|deliveries|shipment|tracking|order|eta|shipped)\b", q):
         return "delivery"
-    if re.search(r"\b(youtube|tutorial|video|chapter|timestamp)\b", q):
+    if re.search(r"\b(tutorial|video|chapter|timestamp)\b", q):
         return "tutorial"
     if _APPOINTMENT.search(text) or re.search(r"\b(schedule|appointment|appointments|slot|slots|booking|available|availability|bay|reschedule)\b", q):
         return "schedule"

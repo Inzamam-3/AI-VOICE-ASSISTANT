@@ -29,9 +29,9 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
-def generate_audio(path: Path) -> None:
+def generate_audio(path: Path, diagnostic: bool = False) -> None:
     voice = PiperVoice.load(str(ROOT / "models/piper/en_US-lessac-medium.onnx"))
-    chunks = list(voice.synthesize("What slots are open tomorrow?"))
+    chunks = list(voice.synthesize("My car won’t start." if diagnostic else "What slots are open tomorrow?"))
     rate = chunks[0].sample_rate
     pcm = np.concatenate([np.frombuffer(c.audio_int16_bytes, dtype=np.int16) for c in chunks])
     audio = np.interp(np.arange(int(len(pcm) * 16000 / rate)) * rate / 16000,
@@ -39,15 +39,21 @@ def generate_audio(path: Path) -> None:
     np.concatenate([audio, np.zeros(16000, dtype=np.int16)]).tofile(path)
 
 
-async def run_room(url: str, key: str, secret: str, audio_path: Path) -> None:
+async def run_room(url: str, key: str, secret: str, audio_path: Path, diagnostic: bool = False,
+                   token: str | None = None, review: bool = False) -> None:
     room_name = "test-" + uuid.uuid4().hex
-    token = (api.AccessToken(key, secret).with_identity("test-speaker")
-             .with_grants(api.VideoGrants(room_join=True, room=room_name))
-             .with_room_config(api.RoomConfiguration(agents=[api.RoomAgentDispatch(agent_name=AGENT_NAME)]))
-             .to_jwt())
+    if token is None:
+        token = (api.AccessToken(key, secret).with_identity("test-speaker")
+                 .with_grants(api.VideoGrants(room_join=True, room=room_name))
+                 .with_room_config(api.RoomConfiguration(agents=[api.RoomAgentDispatch(agent_name=AGENT_NAME)]))
+                 .to_jwt())
     room = rtc.Room()
     listening = asyncio.Event()
     answer = asyncio.Event()
+    card = asyncio.Event()
+    first_speech = asyncio.Event()
+    reviewed = asyncio.Event()
+    timings: dict[str, float] = {}
 
     @room.on("data_received")
     def received(packet: rtc.DataPacket):
@@ -57,8 +63,20 @@ async def run_room(url: str, key: str, secret: str, audio_path: Path) -> None:
         if data.get("type") == "stage" and data.get("data", {}).get("stage") == "listening":
             listening.set()
         if data.get("type") == "transcript" and data.get("data", {}).get("role") == "agent":
-            if "Open slots" in data["data"].get("text", ""):
+            text = data["data"].get("text", "")
+            if ("Custom Solution card" if diagnostic else "Open slots") in text:
                 answer.set()
+        if data.get("type") == "solution" and data.get("data", {}).get("id") == "starting":
+            timings["card"] = time.perf_counter()
+            card.set()
+        if review and data.get("type") == "confirmation" and data.get("data", {}).get("id") and not reviewed.is_set():
+            reviewed.set()
+            command = {"action": "confirm_speech", "id": data["data"]["id"], "text": "My car won’t start."}
+            asyncio.create_task(room.local_participant.publish_data(
+                json.dumps(command).encode(), reliable=True, topic="control"))
+        if data.get("type") == "stage" and data.get("data", {}).get("stage") == "speaking" and card.is_set():
+            timings["speech"] = time.perf_counter()
+            first_speech.set()
 
     try:
         await room.connect(url, token)
@@ -74,13 +92,29 @@ async def run_room(url: str, key: str, secret: str, audio_path: Path) -> None:
                 samples = np.pad(samples, (0, 320 - len(samples)))
             await source.capture_frame(rtc.AudioFrame(data=samples.tobytes(), sample_rate=16000,
                                        num_channels=1, samples_per_channel=320))
+        end_of_input = time.perf_counter()
+        if review:
+            await asyncio.wait_for(reviewed.wait(), 20)
+            await asyncio.wait_for(card.wait(), 15)
+            await asyncio.wait_for(first_speech.wait(), 15)
+            await asyncio.wait_for(answer.wait(), 10)
+            print("Speech review, confirmed solution card, transcript and speech start verified.")
+            return
         await asyncio.wait_for(answer.wait(), 45)
-        print("Voice turn completed with a grounded schedule response.")
+        if diagnostic:
+            await asyncio.wait_for(card.wait(), 5)
+            await asyncio.wait_for(first_speech.wait(), 5)
+            print(f"Solution card: {max(0, timings['card'] - end_of_input):.2f}s, "
+                  f"speech started: {max(0, timings['speech'] - end_of_input):.2f}s after audio submission.")
+        print("Voice turn completed with " + ("a vehicle solution card" if diagnostic else "a grounded schedule response")
+              + f" ({time.perf_counter() - end_of_input:.2f}s after audio submission).")
     finally:
         await room.disconnect()
 
 
 def main():
+    review = "--review" in sys.argv
+    diagnostic = "--diagnostic" in sys.argv or review
     port, tcp, udp = free_port(), free_port(), free_port()
     key, secret = "testkey", "local-test-secret-012345678901234567890123456789"
     config = (f"port: {port}\nrtc:\n  node_ip: 127.0.0.1\n  tcp_port: {tcp}\n"
@@ -89,11 +123,14 @@ def main():
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     with tempfile.TemporaryDirectory() as temporary:
         audio_path = Path(temporary) / "speech.pcm"
-        subprocess.run([sys.executable, __file__, "--audio", str(audio_path)], check=True, creationflags=flags)
+        subprocess.run([sys.executable, __file__, "--audio", str(audio_path)] +
+                       (["--diagnostic"] if diagnostic else []), check=True, creationflags=flags)
         log_path = Path(temporary) / "services.log"
         env = {**os.environ, "LIVEKIT_URL": f"ws://127.0.0.1:{port}", "LIVEKIT_API_KEY": key,
                "LIVEKIT_API_SECRET": secret, "VOICE_DB_PATH": str(Path(temporary) / "demo.sqlite"),
                "VOICE_DATA_MODE": "demo", "TTS_ENGINE": "piper", "PYTHONUNBUFFERED": "1"}
+        if review:
+            env["WHISPER_CONFIRM_THRESHOLD"] = "1.0"
         with log_path.open("w", encoding="utf-8") as log:
             try:
                 processes.append(subprocess.Popen(
@@ -108,14 +145,14 @@ def main():
                     assert client.post("/session/check").status_code == 200
                     with patch.dict(os.environ, {"LIVEKIT_API_SECRET": "incorrect-test-secret"}):
                         assert client.post("/session/check").status_code in (401, 403)
-                processes.append(subprocess.Popen([sys.executable, "agent.py", "start"], cwd=BACKEND,
+                processes.append(subprocess.Popen([sys.executable, "voice_agent.py", "start"], cwd=BACKEND,
                     env=env, stdout=log, stderr=subprocess.STDOUT, creationflags=flags))
                 deadline = time.monotonic() + 60
                 while "registered worker" not in log_path.read_text(encoding="utf-8", errors="replace"):
                     if processes[-1].poll() is not None or time.monotonic() > deadline:
                         raise RuntimeError("The voice worker did not register.")
                     time.sleep(0.5)
-                asyncio.run(run_room(env["LIVEKIT_URL"], key, secret, audio_path))
+                asyncio.run(run_room(env["LIVEKIT_URL"], key, secret, audio_path, diagnostic, review=review))
             except Exception:
                 log.flush()
                 print(log_path.read_text(encoding="utf-8", errors="replace")[-6000:])
@@ -131,7 +168,7 @@ def main():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "--audio":
-        generate_audio(Path(sys.argv[2]))
+    if len(sys.argv) >= 3 and sys.argv[1] == "--audio":
+        generate_audio(Path(sys.argv[2]), "--diagnostic" in sys.argv)
     else:
         main()

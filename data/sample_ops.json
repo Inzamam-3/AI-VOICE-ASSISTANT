@@ -1,0 +1,12 @@
+{
+  "description": "Readable demo records. Runtime schedule and delivery responses are seeded and served by backend/db_driver.py.",
+  "schedule": [
+    { "date": "tomorrow", "open_slots": ["09:00 AM", "12:00 PM", "03:30 PM"] },
+    { "date": "next_day", "open_slots": ["10:30 AM", "02:00 PM"] }
+  ],
+  "deliveries": [
+    { "order_id": "ORD-1001", "part_name": "Front brake pads", "status": "out_for_delivery", "eta": "today, 45 minutes" },
+    { "order_id": "ORD-1002", "part_name": "Oil and filter kit", "status": "in_transit", "eta": "today, afternoon" }
+  ],
+  "diagnostic_areas": ["starting and battery", "brakes and calipers", "coolant and overheating", "misfire and engine", "OBD diagnostics", "alignment and suspension"]
+}

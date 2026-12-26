@@ -1,13 +1,13 @@
 import unittest
 
 from local_plugins import evaluate_transcript
-from agent import display_text
+from voice_agent import display_text
 
 
 class SpeechTests(unittest.TestCase):
     def test_display_removes_media_references_but_keeps_clock_times(self):
-        text = display_text("YouTube video at 12:34 https://example.test/clip, slot at 09:30 AM")
-        for term in ("youtube", "video", "12:34", "https://"):
+        text = display_text("video chapter at 12:34 https://example.test/clip, slot at 09:30 AM")
+        for term in ("video", "chapter", "12:34", "https://"):
             self.assertNotIn(term, text.lower())
         self.assertIn("09:30 AM", text)
 

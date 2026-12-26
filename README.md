@@ -1,98 +1,122 @@
-# Service Studio
+# Torque Studio · Vehicle Voice Console
 
-A local voice workspace for service schedules, deliveries, vehicle records, and service information. The browser connects through LiveKit. The Python worker uses Silero VAD, faster-whisper, and Piper speech synthesis. The optional chat provider classifies unclear requests. Operational answers are rendered from SQLite records and the system clock.
+Torque Studio combines a zero-build browser client with a Python FastAPI entry point and a local LiveKit voice worker. The console supports streaming vehicle conversations, transcript review, interrupt controls, diagnostic guidance, and schedule/delivery lookup. No client-side API key is required.
 
-## Run on Windows
+## Folder map
 
-The existing workspace already contains the server binary and voice models. With dependencies installed, run
+| Path | Purpose |
+| --- | --- |
+| `backend/main.py` | FastAPI app, health/session/chat/solutions/ops routes, explicit WebSocket origin check, and compatibility mount for the existing JSON API. |
+| `backend/config.py` | `.env` loading and exact HTTP/WebSocket origin allowlist. |
+| `backend/voice_agent.py` | LiveKit voice worker, speech recognition, response generation, speech synthesis, and interruption. |
+| `backend/tools_data.py` | Diagnostic preset matching and schedule/delivery lookup. |
+| `backend/evaluator.py` | Lightweight local grounding, fallback, and latency check. |
+| `backend/server.py` | Existing JSON handlers for provider settings, diagnostics, operational data, and LiveKit tokens. |
+| `backend/connection.py` | Provider input validation, key storage, provider test, and safe error mapping. |
+| `backend/db_driver.py`, `diagnostics.py`, `grounding.py`, `grounded_llm.py`, `knowledge.py` | SQLite records, vehicle presets, and grounded response helpers. |
+| `backend/local_plugins.py`, `speech_policy.py`, `turn_tasks.py`, `runtime_config.py`, `launch_plan.py`, `wait_ready.py` | Speech adapters, turn policy/cancellation, service names, port planning, and startup checks. |
+| `backend/requirements.txt` | Pinned Python API, voice, data, and test dependencies. |
+| `backend/tests/` | Existing voice, grounding, provider, and launch regression tests. |
+| `frontend/index.html` | Static entry page. Relative CSS and JS URLs work from Live Server and Netlify. |
+| `frontend/css/styles.css` | Compact viewport layout, transcript scrolling, drawer styles, and theme tokens. |
+| `frontend/js/app.js` | Static browser console bundle and API settings UI. |
+| `frontend/js/bootstrap.js`, `theme.js` | API URL pre-warm/offline feedback, compact overlays, synced status labels, and saved palette selection. |
+| `frontend/js/SessionRoom-*.js`, `livekit-client*.js`, `noise-processor*.js` | Local browser transport and audio worklet chunks required for streaming voice. |
+| `frontend/assets/` | Optional static images and icons. |
+| `data/sample_ops.json` | Readable example schedule, delivery, and diagnostic coverage data. |
+| `tests/test_torque.py` | FastAPI health, HTTP CORS, WebSocket origin, route, and fallback tests. |
+| `cli.py` | Terminal diagnostic and schedule helper. |
+| `.vscode/settings.json` | Live Server root set to `/frontend`. |
+| `.vscode/launch.json`, `.vscode/tasks.json` | F5 FastAPI debugger and one-click API/test/static-server tasks. |
+| `scripts/setup.ps1`, `scripts/start_all.ps1`, `scripts/verify.ps1` | Windows setup, local stack launcher, and test/endpoint verifier. |
+| `index.html` | Root redirect fallback to `frontend/index.html`. |
+| `netlify.toml` | Publishes `frontend/` and enables SPA fallback. |
+| `.env.example`, `.gitignore`, `pytest.ini` | Safe configuration template, local-secret exclusions, and test discovery. |
+| `.gitattributes` | Marks the checked-in static bundle as generated/vendor output so GitHub language statistics reflect maintained Python sources. |
+| `bin/`, `models/` | Local LiveKit and speech model downloads used by setup; ignored by Git. |
 
-```powershell
-cd "E:\AI voice assistant"
-.\start_all.ps1
-```
+The API uses FastAPI on port `8000`. `a2wsgi` mounts the existing Flask route module for backwards compatibility with the browser voice client and provider settings. LiveKit transports audio directly between the browser and LiveKit; `/ws/voice` is a small origin-checked readiness handshake and does not carry audio. Token, provider-test, session, and chat routes have a small per-process request limit and return a JSON `429` when busy.
 
-Open [Service Studio](http://127.0.0.1:5173) and select **Connect**. Allow microphone access when the browser requests it. The first session can take longer while the speech models load. Press Ctrl+C in the launcher to stop the services it started. Logs are under `backend/.runtime/logs`.
+## Local setup and run
 
-## Fresh setup
-
-Install Python 3.13, Node.js 22 or newer, and an x64 Windows LiveKit server. These commands run from the project root.
-
-```powershell
-py -3.13 -m venv backend\.venv
-.\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
-npm.cmd --prefix frontend ci
-if (-not (Test-Path backend\.env)) { Copy-Item backend\sample.env backend\.env }
-```
-
-If `bin/livekit-server.exe` is missing, download the Windows x64 release from [LiveKit releases](https://github.com/livekit/livekit/releases). This PowerShell command installs it into `bin`.
-
-```powershell
-if (-not (Test-Path bin\livekit-server.exe)) {
-    $release = Invoke-RestMethod https://api.github.com/repos/livekit/livekit/releases/latest
-    $asset = $release.assets | Where-Object { $_.name -match 'windows_amd64\.zip$' } | Select-Object -First 1
-    if (-not $asset) { throw "Windows x64 release archive not found." }
-    $archive = Join-Path $env:TEMP ("livekit-" + [guid]::NewGuid() + ".zip")
-    Invoke-WebRequest $asset.browser_download_url -OutFile $archive
-    Expand-Archive -LiteralPath $archive -DestinationPath bin -Force
-}
-```
-
-If the Piper model is missing, download the model and its configuration from the [Piper voice repository](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/lessac/medium).
-
-```powershell
-New-Item -ItemType Directory -Force models\piper | Out-Null
-$voice = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium"
-Invoke-WebRequest "$voice/en_US-lessac-medium.onnx" -OutFile models\piper\en_US-lessac-medium.onnx
-Invoke-WebRequest "$voice/en_US-lessac-medium.onnx.json" -OutFile models\piper\en_US-lessac-medium.onnx.json
-```
-
-Whisper downloads its selected model into `models/whisper` on first use. Internet access is needed for that download if the model is not already cached.
-
-For the default local model provider, install [Ollama](https://ollama.com/download/windows), then run
+PowerShell from the project root:
 
 ```powershell
-ollama pull qwen2.5:3b
-.\start_all.ps1
+if (-not (Test-Path .\backend\.env)) { Copy-Item .env.example backend/.env }
+.\scripts\setup.ps1
+.\scripts\start_all.ps1
 ```
 
-If Ollama is not already running, start `ollama serve` in another terminal before pulling. The launcher reuses an existing local service. For a different compatible provider, open **Settings**, enter its base URL and model, supply a key if required, and select **Test Connection** or **Save settings**. Use a base URL such as `https://provider.example/v1`. The endpoint must support chat completions and streaming. The classifier requests JSON in its prompt. Saved settings live in the ignored local file `backend/.runtime/connection.json`. Environment variables in `backend/.env` provide defaults when no saved settings exist. Keys are never returned by the settings API.
-
-## Operational data
-
-The default `VOICE_DATA_MODE=demo` seeds example records and labels answers as demo data. For real records, set `VOICE_DATA_MODE=live` and set `VOICE_DB_PATH` to a separate SQLite file. Live mode creates empty tables and never seeds examples. Existing demo files are not converted into live records.
-
-An external integration must populate and refresh the database. The schema is defined in `backend/db_driver.py`.
-
-- Publish available capacity in `slot_inventory` with `slot_date` as `YYYY-MM-DD`, `slot_time` as `HH:MM AM/PM`, a bay name, a positive `duration_minutes`, and `enabled=1`. Unpublished slots are never reported as open. Services use the matching bay name or `Any` as `bay_type`. Booking checks duration, bay compatibility, and existing appointments.
-- Store delivery status and an offset-aware ISO 8601 `eta_iso` in `deliveries`, along with `tracking_updated_at`. A past recorded ETA is identified as potentially stale. Missing or ambiguous records prompt for clarification.
-- Dates and schedule slots use the server's local time zone. Publish same-day availability windows that do not cross midnight. The app has no direct carrier feed.
-
-Booking, rescheduling, cancellation, and vehicle creation require a separate confirmation. The operations drawer refreshes its data while open.
-
-## Verification
+`setup.ps1` creates `backend/.venv`, installs the pinned Python requirements, and downloads local LiveKit/speech assets when missing. Full voice startup needs the local media service and speech models. For API-only development, start FastAPI directly:
 
 ```powershell
-Push-Location backend
-try {
-    .\.venv\Scripts\python.exe -m unittest discover -s tests -v
-    .\.venv\Scripts\python.exe tests\e2e_local.py
-    .\.venv\Scripts\python.exe bench_voice.py
-} finally { Pop-Location }
-npm.cmd --prefix frontend run lint
-npm.cmd --prefix frontend run test:render
-npm.cmd --prefix frontend run build
+.\backend\.venv\Scripts\python.exe -m uvicorn main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
 ```
 
-The media smoke test starts its own temporary local services and requires the bundled LiveKit binary and speech models. The benchmark reports synthesis and recognition time for synthetic speech. For a browser check
+Then open the project in VS Code and click **Go Live**. `.vscode/settings.json` serves `frontend/` at `http://127.0.0.1:5500/`. The page pre-warms `GET /health`; if it fails, it displays the backend URL and points to Settings. In Settings, edit **Backend/API base URL**, choose **Test Connection**, then save. The value is stored in `localStorage` as `torque-api-base-url`. API calls use that absolute origin and never fall back to port 5500.
 
-1. Select **Connect** once. Check the connection pill, microphone prompt, and listening state. In **Settings**, **Test Connection** should report success for a valid provider.
-2. Enter an invalid key and test again. A provider rejection should show a readable message and return HTTP 401 or 403. Invalid settings return 400.
-3. Ask about tomorrow's slots and track `ORD-1001` in demo mode. Ask for an unknown order and speak unclearly to check the clarification behavior.
-4. Interrupt speech, mute and unmute, then disconnect and reconnect. Check the transcript and the operations drawer at narrow and wide window sizes.
-5. Inspect the rendered page and API responses. They should contain no media attribution or video timecodes. Operational dates, clock times, and delivery ETAs remain visible because they are part of the requested records.
+Run the terminal helper and evaluator:
 
-## Connection audit
+```powershell
+.\backend\.venv\Scripts\python.exe cli.py
+.\backend\.venv\Scripts\python.exe backend/evaluator.py
+```
 
-The original token route queried the media server to generate a room name and allowed connection exceptions to escape. It also returned an unstructured token while the interface treated every response as a token. Room creation now uses a unique identifier and returns structured responses. Provider checks and the worker use the same compatible chat endpoint, model, and key. Credential errors and service failures have distinct status messages. Microphone permission, token creation, and checks start together, and the session retries transient drops.
+## Tests and endpoint verification
 
-The original interface required a name dialog and depended on source-oriented UI elements. The new workspace has a single connect action and sends only session events and operational records to the browser. Speech recognition can still mishear input. Confidence checks, clarification, and record-based responses reduce the risk of unsupported claims.
+```powershell
+.\backend\.venv\Scripts\python.exe -m pytest -q
+.\scripts\verify.ps1 -BaseUrl http://127.0.0.1:8000
+```
+
+The suite checks health, presets, records, invalid input, safe local fallback, CORS, rate limits, static asset paths, and WebSocket behavior. A disallowed WebSocket origin is closed with code `1008` before acceptance. The endpoint verifier checks `/health`, `/solutions`, `/ops`, `/session`, `/chat`, the compatibility diagnostics/provider routes, and voice readiness. Provider and LiveKit checks need those services to be running.
+
+## Online tunnel and CORS
+
+Microphone access requires localhost or HTTPS. For VS Code Port Forwarding or Dev Tunnels, forward the FastAPI port `8000` and, for the full voice flow, the LiveKit signaling/media ports as well. Keep the forwarded port private unless you intend to share it. Add the exact public frontend and tunnel origins to `ALLOWED_ORIGINS` in `backend/.env`, comma-separated. The app allows the explicit local origins `http://127.0.0.1:5500`, `http://localhost:5500`, and `http://127.0.0.1:8000`; it does not use wildcard origins. WebSocket `/ws/voice` checks the `Origin` header itself because browser CORS middleware does not police WebSocket handshakes.
+
+For production, host the FastAPI service and LiveKit worker separately from Netlify, expose HTTPS/WSS endpoints, and put provider/LiveKit secrets only in the backend host's secret settings. The static UI's backend URL is public configuration, not a secret. Netlify does not inject its `.env` file into browser code.
+
+## Netlify deployment
+
+From the repository root:
+
+```powershell
+npm install --global netlify-cli
+netlify login
+netlify deploy --prod --dir=frontend
+```
+
+No frontend build is needed. After deployment, add the Netlify site origin to the backend `ALLOWED_ORIGINS`, then enter the public HTTPS backend origin in the UI's Backend/API URL setting. Netlify serves the frontend only; it does not run FastAPI, LiveKit, or the speech worker.
+
+## Interview notes
+
+| Question | Short answer |
+| --- | --- |
+| Why use FastAPI and a WSGI mount? | FastAPI owns the API listener, health route, CORS, and WebSocket policy. The mount keeps the already-tested provider/diagnostic routes available while the voice client is migrated incrementally. |
+| How are 500s handled? | Input and provider failures become structured 400/401/403/429 or gateway errors. FastAPI's final handler returns a generic 502 without exposing credentials or stack details. |
+| How is voice latency reduced? | The browser captures processed audio, the LiveKit worker keeps speech models warm, STT uses streaming windows, local matches skip model classification, and interruption cancels pending turns. |
+| How is barge-in implemented? | Browser speech is published over LiveKit; the worker listens for new speech, interrupts current synthesis, and cancels stale turn tasks. |
+| How are browser origins protected? | HTTP uses an explicit CORS allowlist. `/ws/voice` checks the exact `Origin` before `accept()` and closes disallowed clients with policy code 1008. |
+| How do Live Server and Netlify connect? | Both serve the same relative static files. The client reads one saved absolute API origin, pre-warms health, and reports a useful offline message. |
+
+## Review checklist
+
+- Open at `http://127.0.0.1:5500/`; confirm the outer page has no scrollbar at desktop and mobile sizes and the transcript list scrolls internally.
+- Stop FastAPI and confirm both status badges report the same offline state and the toast shows the configured backend URL. Restart it and confirm `GET /health` returns 200.
+- Run `python -m pytest -q`; confirm the disallowed `/ws/voice` origin closes with `1008` and the allowed local origin receives the ready event.
+- In a noisy room, try “alternator”, “starter”, “relay”, “coolant”, “misfire”, “caliper”, “OBD”, “alignment”, and “suspension”; check transcript review and interrupt active speech.
+- Search the checked-in source and built frontend for prohibited media-origin strings; the scan should return no matches. Check `git status` and ensure local `.env`, virtual environments, model downloads, and API credentials are ignored.
+
+Run the checks before sharing:
+
+```powershell
+git status --short
+git diff --check
+git diff --cached --check
+.\backend\.venv\Scripts\python.exe -m pytest -q
+```
+
+## Safety and data
+
+Diagnostic guidance is general triage, not a confirmed fault. Stop driving if braking, steering, or temperature appears unsafe; leave high-voltage work to qualified technicians. Demo schedule and ETA data are illustrative. Live records require an external integration and a separately configured database.

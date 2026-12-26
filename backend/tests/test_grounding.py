@@ -48,7 +48,7 @@ class GroundingTests(unittest.TestCase):
     def test_internal_explanation_has_no_attribution(self):
         text = self.ops.answer("Where is the frontend in the video?", now=self.now).text.lower()
         self.assertIn("react", text)
-        for item in ("youtube", "video", "timestamp", "54:34", "http"):
+        for item in ("video", "timestamp", "54:34", "http"):
             self.assertNotIn(item, text)
 
     def test_live_mode_does_not_seed(self):
