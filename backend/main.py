@@ -5,12 +5,11 @@ import logging
 import time
 from collections import defaultdict, deque
 from pathlib import Path
-from typing import Any
 
 from fastapi import FastAPI, Request, WebSocket
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -70,12 +69,6 @@ async def chat(payload: ChatInput) -> dict:
     text = payload.text.strip()
     if not text:
         return JSONResponse(status_code=400, content={"message": "Tell me a little more about the car."})
-    if any(term in text.casefold() for term in ("slot", "schedule", "appointment")):
-        records = operations()
-        openings = "; ".join(f"{item['day']}: {', '.join(item['slots'])}" for item in records["schedule"])
-        return {"session_id": payload.session_id,
-                "message": f"Here are the sample openings: {openings}. Would you like help with anything else?",
-                "stage": "follow_up", "operations": records}
     return await conversations.reply(payload.session_id, text)
 
 
@@ -125,4 +118,11 @@ async def safe_error(_request: Request, error: Exception) -> JSONResponse:
     return JSONResponse(status_code=502, content={"message": "I couldn’t finish that just now. Please try again."})
 
 
-app.mount("/", StaticFiles(directory=str(FRONTEND), html=True), name="frontend")
+@app.get("/")
+async def index() -> FileResponse:
+    return FileResponse(FRONTEND / "index.html", media_type="text/html")
+
+
+# Explicit static mounts come after every API and page route.
+app.mount("/css", StaticFiles(directory=str(FRONTEND / "css")), name="styles")
+app.mount("/js", StaticFiles(directory=str(FRONTEND / "js")), name="scripts")

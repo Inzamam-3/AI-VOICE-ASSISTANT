@@ -21,7 +21,7 @@ async def evaluate() -> tuple[bool, float]:
     await store.reply(identifier, "The dashboard is dim and I hear a click")
     result = await store.reply(identifier, "It stays silent")
     records = operations()
-    okay = bool(result.get("solution", {}).get("checklist")) and bool(records["schedule"])
+    okay = bool(result.get("custom_solution", {}).get("checklist")) and bool(records["schedule"])
     return okay, (time.perf_counter() - started) * 1000
 
 

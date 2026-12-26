@@ -1,72 +1,102 @@
 {
   "issues": {
-    "starting": {
-      "terms": ["won't start", "will not start", "no start", "starter", "alternator", "battery", "relay", "clicking", "crank"],
-      "questions": [
-        "Do the dashboard lights come on, and do you hear a click when you turn the key?",
-        "Does the engine turn over, or does it stay silent?"
-      ],
-      "cause": "A weak 12-volt battery or a starter connection is a common cause; the exact fault needs a battery and starting-system test.",
-      "safety": "If you smell fuel or see smoke, stop trying to start it and move away. Otherwise, avoid repeated long cranking attempts.",
-      "tools": ["Owner’s manual", "Flashlight"],
-      "tag": "DIY observations, then mechanic if unresolved",
-      "checklist": ["Note whether it clicks or cranks", "Check dash lights", "Arrange a battery and starter test"]
-    },
     "brakes": {
-      "terms": ["soft brake", "soft pedal", "spongy", "brake", "caliper", "squeal", "grinding"],
-      "questions": [
-        "Does the pedal sink toward the floor, or is there a brake warning light?",
-        "Do you hear grinding or squealing, and has stopping distance changed?"
-      ],
-      "cause": "Worn brake parts or a hydraulic problem are possible; the brakes need an in-person inspection.",
-      "safety": "If the pedal sinks, braking feels reduced, or a red brake warning is on, do not drive. Park safely and arrange a tow.",
-      "tools": ["Owner’s manual", "Flashlight"],
+      "label": "Brake concern",
+      "terms": ["brake", "brakes", "soft pedal", "spongy", "caliper", "squeal", "grinding"],
+      "questions": ["Does the brake pedal sink toward the floor, or does it feel soft on the first press?", "Is a brake warning light on, do you hear squealing or grinding, or see fluid under the car?"],
+      "cause": "Worn brake parts, low fluid, or a hydraulic fault are possible; the brakes need an in-person inspection.",
+      "safety": "Do not drive if the pedal sinks, braking is reduced, or a red brake warning is on. Park safely and arrange roadside assistance or a tow.",
+      "safety_level": "Stop driving if braking is reduced",
       "tag": "Mechanic inspection; tow if braking is reduced",
-      "checklist": ["Check brake warning lights", "Do not drive if pedal sinks", "Request a brake and fluid inspection"]
+      "checklist": ["Check for a brake warning light", "Do not drive if the pedal sinks or braking is weak", "Request a brake and fluid inspection"]
+    },
+    "no_start": {
+      "label": "Starting problem",
+      "terms": ["won't start", "wont start", "will not start", "not starting", "no start", "crank", "cranking", "ignition", "starter", "engine silent"],
+      "questions": ["Do the dashboard lights come on, and do you hear a click when you try to start it?", "Does the engine turn over, or does it stay silent?"],
+      "cause": "A weak battery, loose connection, or starter fault could prevent the engine from starting.",
+      "safety": "If you smell fuel or see smoke, stop trying to start it and move away. Avoid repeated long cranking attempts.",
+      "safety_level": "Avoid repeated cranking; stop if fuel smell or smoke appears",
+      "tag": "DIY observations, then mechanic if unresolved",
+      "checklist": ["Note whether it clicks or cranks", "Check dashboard lights", "Arrange a battery and starter test"]
+    },
+    "battery": {
+      "label": "Battery or charging concern",
+      "terms": ["battery", "batry", "battry", "dead battery", "alternator", "battery light", "dim lights"],
+      "questions": ["Are the dashboard lights dim, and does the engine click when you try to start?", "Has a battery or charging warning light appeared while driving?"],
+      "cause": "A weak battery or charging-system issue is possible and needs a battery and alternator test.",
+      "safety": "If the car stalls in traffic, move to a safe place and arrange assistance. Do not work near moving belts.",
+      "safety_level": "Arrange a battery and charging-system check",
+      "tag": "DIY observations, then mechanic test",
+      "checklist": ["Note warning lights and dim lamps", "Avoid jump-starting a damaged or leaking battery", "Request a battery and charging test"]
     },
     "overheating": {
-      "terms": ["overheat", "overheating", "hot engine", "coolant", "temperature warning"],
-      "questions": [
-        "Did the temperature rise while idling or while driving, and is a warning light on?",
-        "Have you seen steam or a coolant leak after the engine cooled?"
-      ],
+      "label": "Overheating concern",
+      "terms": ["overheating", "overheat", "hot", "temperature", "coolant", "cool ant", "coolent", "radiator", "steam"],
+      "questions": ["Did the temperature rise while idling or driving, and is a warning light on?", "Have you seen steam or a coolant leak after the engine cooled?"],
       "cause": "Low coolant, a leak, or a cooling fan or circulation fault may be involved.",
       "safety": "Pull over safely and switch the engine off. Never open a hot cooling-system cap; arrange a tow if it stays hot.",
-      "tools": ["Owner’s manual", "Flashlight"],
+      "safety_level": "Stop safely and switch off an overheating engine",
       "tag": "Mechanic inspection",
       "checklist": ["Stop safely and let the engine cool", "Look at the cold reservoir only", "Arrange a cooling-system check"]
     },
-    "air_conditioning": {
-      "terms": ["air conditioning", "air conditioner", "a/c", "ac not cold", "ac is warm", "ac warm", "warm air", "heater"],
-      "questions": [
-        "Is the air warm all the time, or only when the car is stopped?",
-        "Do you hear unusual clicking, or notice a warning light or burning smell?"
-      ],
+    "ac": {
+      "label": "Air conditioning concern",
+      "terms": ["ac", "a/c", "aircon", "air con", "air conditioning", "not cooling", "warm air", "heater"],
+      "questions": ["Is the air warm all the time, or only when the car is stopped?", "Do you hear clicking, notice a warning light, or smell something burning?"],
       "cause": "Airflow, a fan, or refrigerant-system trouble could explain weak cooling.",
-      "safety": "If there is a burning smell or smoke, switch the system off and have it checked before using it again.",
-      "tools": ["Owner’s manual"],
+      "safety": "If there is a burning smell or smoke, switch the system off and have it checked.",
+      "safety_level": "Switch off the system if there is smoke or a burning smell",
       "tag": "DIY observations, then mechanic",
       "checklist": ["Compare airflow at low and high fan", "Note when cooling changes", "Ask a shop to inspect the system"]
     },
     "noise_vibration": {
-      "terms": ["noise", "vibration", "shaking", "rattle", "misfire", "obd", "alignment", "suspension"],
-      "questions": [
-        "When does it happen: at idle, while accelerating, braking, or over bumps?",
-        "Is a warning light on, and did the sound or vibration start after recent service?"
-      ],
+      "label": "Noise or vibration",
+      "terms": ["noise", "sound", "squeal", "squealing", "grinding", "clicking", "rattling", "vibration", "shaking", "misfire", "obd"],
+      "questions": ["When does it happen: at idle, while accelerating, braking, or over bumps?", "Is a warning light on, and did it start after recent service?"],
       "cause": "The timing helps narrow it down; mounts, tires, suspension, or engine operation may be involved.",
       "safety": "If steering, braking, or vehicle control changes, stop in a safe place and arrange an inspection.",
-      "tools": ["Owner’s manual", "Flashlight"],
+      "safety_level": "Stop if steering, braking, or vehicle control changes",
       "tag": "Mechanic inspection if persistent or severe",
       "checklist": ["Note speed and conditions", "Check warning lights", "Request an inspection if it persists"]
+    },
+    "steering_suspension": {
+      "label": "Steering or suspension concern",
+      "terms": ["tyre", "tyres", "tire", "tires", "staring", "steering", "alignment", "pulling", "suspension"],
+      "questions": ["Does the car pull to one side, or is the steering wheel hard to turn?", "Did this start after a pothole, tire change, or recent repair?"],
+      "cause": "Tire pressure, alignment, or a steering and suspension part may need inspection.",
+      "safety": "If steering becomes difficult or the vehicle feels unstable, stop somewhere safe and arrange help.",
+      "safety_level": "Stop if steering or stability is affected",
+      "tag": "Mechanic inspection",
+      "checklist": ["Check tire pressures when cold", "Note when the pull or noise happens", "Request an alignment and suspension check"]
+    },
+    "transmission": {
+      "label": "Transmission concern",
+      "terms": ["gear", "gears", "clutch", "transmission", "slipping"],
+      "questions": ["Does it happen when shifting, accelerating, or selecting reverse?", "Is there a warning light, burning smell, or fluid leak?"],
+      "cause": "A clutch, fluid, or transmission control issue is possible and requires diagnosis.",
+      "safety": "If the car loses drive or shifts unpredictably, avoid driving and arrange an inspection.",
+      "safety_level": "Avoid driving if it loses drive or shifts unpredictably",
+      "tag": "Mechanic inspection",
+      "checklist": ["Note the gear and conditions", "Look for warning lights or a leak without touching hot parts", "Arrange a transmission inspection"]
+    },
+    "general": {
+      "label": "Vehicle symptom",
+      "terms": [],
+      "questions": ["When does it happen: while parked, starting, driving, or braking?", "Is a warning light on, or has anything changed since it began?"],
+      "cause": "The symptom needs a little more detail before a likely cause can be narrowed down.",
+      "safety": "If braking, steering, smoke, fuel smell, or engine temperature seems unsafe, stop and arrange professional help.",
+      "safety_level": "Use caution; stop if a safety system or vehicle control is affected",
+      "tag": "Mechanic inspection if the symptom persists",
+      "checklist": ["Note when the symptom happens", "Check the dashboard for warning lights", "Arrange an inspection if it continues"]
     }
   },
   "schedule": [
-    { "day": "tomorrow", "slots": ["09:00 AM", "12:00 PM", "03:30 PM"] },
-    { "day": "next day", "slots": ["10:30 AM", "02:00 PM"] }
+    {"day": "tomorrow", "slots": ["09:00 AM", "12:00 PM", "03:30 PM"]},
+    {"day": "next day", "slots": ["10:30 AM", "02:00 PM"]}
   ],
   "deliveries": [
-    { "order_id": "ORD-1001", "part": "Front brake pads", "status": "out for delivery", "eta": "today, about 45 minutes" },
-    { "order_id": "ORD-1002", "part": "Oil and filter kit", "status": "in transit", "eta": "today afternoon" }
+    {"order_id": "ORD-1001", "part": "Front brake pads", "status": "out for delivery", "eta": "today, about 45 minutes"},
+    {"order_id": "ORD-1002", "part": "Oil and filter kit", "status": "in transit", "eta": "today afternoon"}
   ]
 }
