@@ -1,0 +1,72 @@
+{
+  "issues": {
+    "starting": {
+      "terms": ["won't start", "will not start", "no start", "starter", "clicking", "crank"],
+      "questions": [
+        "Do the dashboard lights come on, and do you hear a click when you turn the key?",
+        "Does the engine turn over, or does it stay silent?"
+      ],
+      "cause": "A weak 12-volt battery or a starter connection is a common cause; the exact fault needs a battery and starting-system test.",
+      "safety": "If you smell fuel or see smoke, stop trying to start it and move away. Otherwise, avoid repeated long cranking attempts.",
+      "tools": ["Owner’s manual", "Flashlight"],
+      "tag": "DIY observations, then mechanic if unresolved",
+      "checklist": ["Note whether it clicks or cranks", "Check dash lights", "Arrange a battery and starter test"]
+    },
+    "brakes": {
+      "terms": ["soft brake", "soft pedal", "spongy", "brake", "caliper", "squeal", "grinding"],
+      "questions": [
+        "Does the pedal sink toward the floor, or is there a brake warning light?",
+        "Do you hear grinding or squealing, and has stopping distance changed?"
+      ],
+      "cause": "Worn brake parts or a hydraulic problem are possible; the brakes need an in-person inspection.",
+      "safety": "If the pedal sinks, braking feels reduced, or a red brake warning is on, do not drive. Park safely and arrange a tow.",
+      "tools": ["Owner’s manual", "Flashlight"],
+      "tag": "Mechanic inspection; tow if braking is reduced",
+      "checklist": ["Check brake warning lights", "Do not drive if pedal sinks", "Request a brake and fluid inspection"]
+    },
+    "overheating": {
+      "terms": ["overheat", "overheating", "hot engine", "coolant", "temperature warning"],
+      "questions": [
+        "Did the temperature rise while idling or while driving, and is a warning light on?",
+        "Have you seen steam or a coolant leak after the engine cooled?"
+      ],
+      "cause": "Low coolant, a leak, or a cooling fan or circulation fault may be involved.",
+      "safety": "Pull over safely and switch the engine off. Never open a hot cooling-system cap; arrange a tow if it stays hot.",
+      "tools": ["Owner’s manual", "Flashlight"],
+      "tag": "Mechanic inspection",
+      "checklist": ["Stop safely and let the engine cool", "Look at the cold reservoir only", "Arrange a cooling-system check"]
+    },
+    "air_conditioning": {
+      "terms": ["air conditioning", "a/c", "ac not cold", "ac warm", "heater"],
+      "questions": [
+        "Is the air warm all the time, or only when the car is stopped?",
+        "Do you hear unusual clicking, or notice a warning light or burning smell?"
+      ],
+      "cause": "Airflow, a fan, or refrigerant-system trouble could explain weak cooling.",
+      "safety": "If there is a burning smell or smoke, switch the system off and have it checked before using it again.",
+      "tools": ["Owner’s manual"],
+      "tag": "DIY observations, then mechanic",
+      "checklist": ["Compare airflow at low and high fan", "Note when cooling changes", "Ask a shop to inspect the system"]
+    },
+    "noise_vibration": {
+      "terms": ["noise", "vibration", "shaking", "rattle", "misfire", "alignment", "suspension", "relay"],
+      "questions": [
+        "When does it happen: at idle, while accelerating, braking, or over bumps?",
+        "Is a warning light on, and did the sound or vibration start after recent service?"
+      ],
+      "cause": "The timing helps narrow it down; mounts, tires, suspension, or engine operation may be involved.",
+      "safety": "If steering, braking, or vehicle control changes, stop in a safe place and arrange an inspection.",
+      "tools": ["Owner’s manual", "Flashlight"],
+      "tag": "Mechanic inspection if persistent or severe",
+      "checklist": ["Note speed and conditions", "Check warning lights", "Request an inspection if it persists"]
+    }
+  },
+  "schedule": [
+    { "day": "tomorrow", "slots": ["09:00 AM", "12:00 PM", "03:30 PM"] },
+    { "day": "next day", "slots": ["10:30 AM", "02:00 PM"] }
+  ],
+  "deliveries": [
+    { "order_id": "ORD-1001", "part": "Front brake pads", "status": "out for delivery", "eta": "today, about 45 minutes" },
+    { "order_id": "ORD-1002", "part": "Oil and filter kit", "status": "in transit", "eta": "today afternoon" }
+  ]
+}

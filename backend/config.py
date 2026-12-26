@@ -1,12 +1,14 @@
-"""Small, explicit runtime settings shared by the HTTP and WebSocket app."""
+"""Environment loading and explicit browser origin policy."""
 from __future__ import annotations
 
 import os
+from pathlib import Path
+
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv(Path(__file__).resolve().parent / ".env")
 
-DEFAULT_ORIGINS = (
+LOCAL_ORIGINS = (
     "http://127.0.0.1:5500",
     "http://localhost:5500",
     "http://127.0.0.1:8000",
@@ -14,6 +16,13 @@ DEFAULT_ORIGINS = (
 
 
 def allowed_origins() -> tuple[str, ...]:
-    """Return exact allowed browser origins; never enable wildcard CORS."""
-    configured = (item.strip().rstrip("/") for item in os.getenv("ALLOWED_ORIGINS", "").split(","))
-    return tuple(dict.fromkeys((*DEFAULT_ORIGINS, *(item for item in configured if item))))
+    configured = [part.strip().rstrip("/") for part in os.getenv("ALLOWED_ORIGINS", "").split(",") if part.strip()]
+    return tuple(dict.fromkeys((*LOCAL_ORIGINS, *configured)))
+
+
+def api_host() -> str:
+    return os.getenv("API_HOST", "127.0.0.1")
+
+
+def api_port() -> int:
+    return int(os.getenv("API_PORT", "8000"))

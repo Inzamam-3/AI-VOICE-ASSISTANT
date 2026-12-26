@@ -1,35 +1,33 @@
-"""Pure Python workshop helper for quick checks without a browser."""
+"""Try the same multi-turn rule-based vehicle conversation in a terminal."""
 from __future__ import annotations
 
-import sys
-from pathlib import Path
+import asyncio
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "backend"))
+from backend.config import allowed_origins  # Loads backend/.env before the agent starts.
+from backend.tools_data import operations
+from backend.voice_agent import ConversationStore
 
-from tools_data import assess, operations  # noqa: E402
 
-
-def main() -> None:
-    print("Torque Studio terminal helper. Enter a symptom or 'schedule'. Type 'quit' to exit.")
+async def main() -> None:
+    del allowed_origins
+    conversation = ConversationStore()
+    session = conversation.start()
+    session_id = session["session_id"]
+    print(session["message"])
     while True:
-        question = input("torque> ").strip()
-        if question.casefold() in {"quit", "exit"}:
+        text = input("you> ").strip()
+        if text.casefold() in {"quit", "exit"}:
             return
-        if not question:
-            continue
-        if any(word in question.casefold() for word in ("schedule", "slot", "tomorrow")):
+        if any(word in text.casefold() for word in ("slot", "schedule", "appointment")):
             for day in operations()["schedule"]:
-                print(f"{day['date']}: {', '.join(day['slots']) or 'no open slots'}")
+                print(f"{day['day']}: {', '.join(day['slots'])}")
             continue
-        result = assess(question)
-        solution = result["solution"]
-        if solution:
-            print(f"{solution['title']}: {solution['summary']}")
-            print("Safety:", "; ".join(solution["safety"]))
-            print("Tools:", ", ".join(solution["tools"]))
-        else:
-            print(result["message"])
+        response = await conversation.reply(session_id, text)
+        print(f"torque> {response['message']}")
+        if response.get("solution"):
+            print("Safety:", response["solution"]["safety"])
+            print("Checklist:", "; ".join(response["solution"]["checklist"]))
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())

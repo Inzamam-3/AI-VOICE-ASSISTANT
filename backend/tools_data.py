@@ -1,34 +1,27 @@
-"""Small adapter for diagnostic presets and local workshop records."""
+"""Read the small, local vehicle knowledge and workshop sample file."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+import json
+from functools import lru_cache
+from pathlib import Path
 
-from diagnostics import SOLUTIONS, get_solution, match_solution
-from server import db
-
-
-def solution_list() -> list[dict]:
-    return [item.public() for item in SOLUTIONS]
+DATA_PATH = Path(__file__).resolve().parents[1] / "data" / "vehicle_kb.json"
 
 
-def assess(symptoms: str, preset_id: str = "") -> dict:
-    solution = get_solution(preset_id) if preset_id else match_solution(symptoms)
-    if preset_id and solution is None:
-        raise ValueError("That diagnostic preset is unavailable.")
-    return {"solution": solution.public() if solution else None,
-            "message": "" if solution else "Add symptoms, warning lights, or vehicle details to get a useful check."}
+@lru_cache(maxsize=1)
+def load_data() -> dict:
+    return json.loads(DATA_PATH.read_text(encoding="utf-8"))
+
+
+def issue_rules() -> dict:
+    return load_data()["issues"]
+
+
+def solution_presets() -> list[dict]:
+    return [{"id": key, "label": key.replace("_", " ").title(), "terms": value["terms"]}
+            for key, value in issue_rules().items()]
 
 
 def operations() -> dict:
-    now = datetime.now().astimezone()
-    days = [now.date().isoformat(), (now + timedelta(days=1)).date().isoformat()]
-    schedule = []
-    for day in days:
-        slots = db.get_open_slots(day)
-        if day == days[0]:
-            slots = [slot for slot in slots if datetime.strptime(slot, "%I:%M %p").time() > now.time().replace(tzinfo=None)]
-        schedule.append({"date": day, "slots": slots})
-    deliveries = [{"order_id": item.order_id, "part_name": item.part_name,
-                   "status": item.status, "eta_iso": item.eta_iso,
-                   "updated_at": item.tracking_updated_at} for item in db.list_deliveries()]
-    return {"data_mode": db.mode, "schedule": schedule, "deliveries": deliveries}
+    data = load_data()
+    return {"schedule": data["schedule"], "deliveries": data["deliveries"]}
